@@ -1,0 +1,146 @@
+'use strict';
+const API = (window.BUDGIE_CONFIG?.apiUrl || '').replace(/\/$/, '');
+const root = document.querySelector('#app');
+const modal = document.querySelector('#detail');
+const state = { token: '', email: '', page: 'overview', account: '', month: '', kind: '', offset: 0, accounts: [], report: null, transactions: {items:[],total:0}, batches: [], preview: null, authMode: 'login', receiptUrls: [] };
+const names = {income:'Gelir',expense:'Gider',refund:'İade',transfer:'Hesaplar arası transfer',investment:'Yatırım hareketi',card_payment:'Kart borcu ödemesi',cash:'Nakit hareketi',fee:'Masraf',tax:'Vergi',unclassified:'Sınıflandırılmamış'};
+const pages = {overview:'Genel bakış',transactions:'İşlemler',imports:'Dosya aktarımı',accounts:'Hesaplar',settings:'Verilerim'};
+const money = value => new Intl.NumberFormat('tr-TR',{style:'currency',currency:'TRY'}).format(Number(value)/100);
+const h = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const day = value => value ? String(value).slice(0,10).split('-').reverse().join('.') : '—';
+const localToday = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Istanbul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+function cents(value) {
+  const text = String(value).trim().replace(/\s/g,'');
+  const normalized = text.includes(',') ? text.replace(/\./g,'').replace(',','.') : text;
+  if (!/^-?\d+(\.\d{1,2})?$/.test(normalized)) throw new Error('Tutarı en fazla iki ondalıkla yazın. Örnek: 1250,50');
+  const number = Math.round(Number(normalized)*100);
+  if (!Number.isSafeInteger(number)) throw new Error('Tutar geçersiz.');
+  return number;
+}
+let toastTimer;
+function toast(message,error=false) {
+  const element = document.querySelector('#toast');
+  element.textContent=message;element.className=error?'error':'';element.hidden=false;
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>element.hidden=true,error?9000:5000);
+}
+async function api(path,options={}) {
+  if (!API) throw new Error('Sunucu adresi yapılandırılmamış. Kurulum için README dosyasına bakın.');
+  const headers = { ...(state.token ? {Authorization:`Bearer ${state.token}`} : {}),...options.headers };
+  if (options.body && !(options.body instanceof FormData)) {headers['Content-Type']='application/json';options.body=JSON.stringify(options.body);}
+  let response;
+  try { response=await fetch(API+path,{...options,headers,cache:'no-store'}); }
+  catch { throw new Error(navigator.onLine?'Sunucuya ulaşılamadı. Ücretsiz sunucunun uyanması biraz sürebilir; tekrar deneyin.':'İnternet bağlantısı gerekli. Finansal veriler cihazda önbelleğe alınmıyor.'); }
+  if (!response.ok) {
+    let message='İşlem tamamlanamadı.';
+    try {const body=await response.json();message=typeof body.detail==='string'?body.detail:'Bilgileri kontrol edin.';} catch { /* Non-JSON upstream error. */ }
+    if (response.status===401 && state.token) {clearSession();render();}
+    throw new Error(message);
+  }
+  return options.blob ? response.blob() : response.json();
+}
+function clearSession() {
+  state.token='';state.email='';state.accounts=[];state.report=null;state.transactions={items:[],total:0};state.preview=null;state.batches=[];
+  state.account='';state.month='';state.kind='';state.offset=0;
+  closeModal();
+}
+function closeModal() {modal.close();state.receiptUrls.forEach(URL.revokeObjectURL);state.receiptUrls=[];document.querySelector('#detail-content').replaceChildren();}
+function options(selected='',all=false) {return (all?'<option value="">Tüm hesaplar</option>':'<option value="">Hesap seçin</option>')+state.accounts.map(a=>`<option value="${h(a.id)}" ${a.id===selected?'selected':''}>${h(a.name)}</option>`).join('');}
+function kinds(selected='unclassified') {return Object.entries(names).map(([key,label])=>`<option value="${key}" ${key===selected?'selected':''}>${label}</option>`).join('');}
+function filters(withKind=false) {return `<form id="filters" class="filters"><label>Hesap<select name="account">${options(state.account,true)}</select></label><label>Dönem<input type="month" name="month" value="${h(state.month)}"></label>${withKind?`<label>İşlem türü<select name="kind"><option value="">Tümü</option>${kinds(state.kind)}</select></label>`:''}<button type="submit">Uygula</button><button type="button" data-action="reset-filters" class="quiet">Temizle</button></form>`;}
+function transactionTable(items) {
+  if (!items.length) return '<div class="empty"><h2>Henüz işlem yok</h2><p>Hesap oluşturup banka dosyanı aktarabilir veya elle işlem ekleyebilirsin.</p><button data-page="imports">Dosya aktar</button></div>';
+  return `<div class="table-wrap"><table><thead><tr><th>Tarih</th><th>İşlem / açıklama</th><th>Tür</th><th class="num">Tutar</th><th></th></tr></thead><tbody>${items.map(t=>`<tr><td>${day(t.booked_at)}<p class="caption muted">${h(t.account_name)}</p></td><td class="description">${h(t.bank_type || t.category || names[t.kind])}<p>${h(t.description.length>90?t.description.slice(0,90)+'…':t.description)}</p>${t.receipt_count?`<span class="caption">${t.receipt_count} fiş</span>`:''}</td><td><span class="kind ${h(t.kind)}">${h(names[t.kind])}</span></td><td class="num ${t.amount_cents>=0?'positive':'negative'}">${t.amount_cents>0?'+':''}${money(t.amount_cents)}</td><td><button class="small" data-detail="${h(t.id)}">Detay</button></td></tr>`).join('')}</tbody></table></div>`;
+}
+function authView() {
+  const register=state.authMode==='register';
+  return `<section class="auth"><div class="auth-intro"><div class="brand"><img src="./icon.svg" alt=""><span>budgie</span></div><div><p class="eyebrow">Kişisel finans alanın</p><h1>Paranın hareketini birlikte görelim.</h1><p>Hesapların, banka dökümlerin ve fişlerin.<br>Hepsi tek bir yerde.</p></div><p class="caption auth-foot">Yalnızca sana ait kayıtlar.<br>Davetle katılım · İlk pilot sürüm</p></div><div class="auth-form"><div class="auth-tabs"><button data-auth="login" class="${register?'':'active'}">Giriş yap</button><button data-auth="register" class="${register?'active':''}">Davetle katıl</button></div><h2>${register?'Budgie’ye hoş geldin':'Kaldığın yerden devam et'}</h2><p class="muted caption">${register?'Davet kodunla kendi finans alanını oluştur.':'Hesaplarına erişmek için giriş yap.'}</p><form id="auth" class="stack"><label>E-posta<input name="email" type="email" autocomplete="username" required maxlength="254"></label><label>Parola<input name="password" type="password" autocomplete="${register?'new-password':'current-password'}" required minlength="${register?12:1}" maxlength="128"></label>${register?'<label>Davet kodu<input name="invite" required autocomplete="off" minlength="20"></label><p class="caption muted">Parolan en az 12 karakter olmalı.</p>':''}<button class="primary" type="submit">${register?'Hesabımı oluştur':'Giriş yap'}</button></form><p class="auth-note">Oturum yalnızca bu sayfanın belleğinde tutulur. Sayfayı yenilediğinde tekrar giriş yaparsın.</p><p class="auth-note">Veriler banka ve fiş dosyalarından alınır. Ayrıntılı alışveriş dökümü bulunmayan hareketler otomatik olarak harcama sayılmaz.</p>${!API?'<p class="notice error">Sunucu yapılandırması bekleniyor.</p>':''}</div></section>`;
+}
+function overview() {
+  const r=state.report;
+  if (!r) return '<div class="empty">Yükleniyor…</div>';
+  const max=Math.max(1,...r.monthly.flatMap(m=>[m.inflow_cents,m.outflow_cents]));
+  return `${filters()}<div class="cards"><article class="card"><div class="label">Hesaba giriş</div><div class="value positive">${money(r.inflow_cents)}</div><p>Transfer ve yatırım satışları dahil</p></article><article class="card"><div class="label">Hesaptan çıkış</div><div class="value">${money(r.outflow_cents)}</div><p>Yatırım ve kart ödemeleri dahil</p></article><article class="card"><div class="label">Net nakit hareketi</div><div class="value ${r.net_cents>=0?'positive':'negative'}">${money(r.net_cents)}</div><p>Seçili dönemde giriş − çıkış</p></article></div>${r.unclassified_count?`<div class="notice">${r.unclassified_count} hareket sınıflandırılmayı bekliyor. Gelir/gider raporu yalnızca sınıflandırılmış kayıtları içerir. <button class="link-button" data-action="unclassified">İncele</button></div>`:''}<div class="grid-two"><section class="panel"><h2>Aylık nakit akışı</h2><div class="legend"><span>Giriş</span><span>Çıkış</span></div><div class="monthly">${r.monthly.length?r.monthly.map(m=>`<div class="month-row"><span>${h(m.month.split('-').reverse().join('/'))}</span><div class="bars"><div class="bar in" data-width="${100*m.inflow_cents/max}"></div><div class="bar out" data-width="${100*m.outflow_cents/max}"></div></div><span class="num ${m.net_cents>=0?'positive':'negative'}">${money(m.net_cents)}</span></div>`).join(''):'<p class="empty">Dosyanı aktardığında aylık hareketlerin burada görünür.</p>'}</div></section><section class="panel"><div class="panel-head"><h2>Hesapların</h2><button class="small" data-page="accounts">Yönet</button></div>${state.accounts.length?state.accounts.map(a=>`<div class="row account-row"><div><strong>${h(a.name)}</strong><p>${a.count} kayıt · TL</p></div><strong>${money(a.balance_cents)}</strong></div>`).join(''):'<p class="empty">İlk hesabını oluştur.</p>'}<p class="caption muted section-gap">Bakiyeler tüm kayıt geçmişini içerir; dönem filtresinden etkilenmez.</p></section></div><div class="grid-two"><section class="panel"><h2>Sınıflandırılmış gelir / gider</h2><div class="row"><span>Gelir</span><strong class="positive">${money(r.classified_income_cents)}</strong></div><div class="row section-gap"><span>Gider, masraf ve vergi</span><strong>${money(r.classified_expense_cents)}</strong></div><p class="caption muted section-gap">Yatırım alımı, transfer, nakit çekimi ve kart borcu ödemesi bu gider toplamına dahil edilmez. İadeler giderden düşülür.</p></section><section class="panel"><h2>İşlem türleri</h2><div class="table-wrap"><table><thead><tr><th>Tür</th><th class="num">Adet</th><th class="num">Çıkış</th></tr></thead><tbody>${r.kinds.map(k=>`<tr><td>${h(names[k.kind])}</td><td class="num">${k.count}</td><td class="num">${money(k.outflow_cents)}</td></tr>`).join('')}</tbody></table></div></section></div><section class="panel"><div class="panel-head"><h2>Son hareketler</h2><button class="small" data-page="transactions">Tümünü gör</button></div>${transactionTable(state.transactions.items.slice(0,5))}</section>`;
+}
+function transactionsView() {
+  return `${filters(true)}<section class="panel"><div class="panel-head"><h2>${state.transactions.total} işlem</h2><button class="primary small" data-action="new-transaction">İşlem ekle</button></div>${transactionTable(state.transactions.items)}<div class="row section-gap"><button class="small" data-action="previous" ${state.offset===0?'disabled':''}>Önceki</button><span class="caption muted">${state.transactions.total?state.offset+1:0}–${Math.min(state.offset+50,state.transactions.total)} / ${state.transactions.total}</span><button class="small" data-action="next" ${state.offset+50>=state.transactions.total?'disabled':''}>Sonraki</button></div></section>`;
+}
+function importsView() {
+  const p=state.preview;
+  return `<div class="notice">VakıfBank hesap hareketleri XLSX veya ortak CSV şablonu desteklenir. Bu sürümde TL hesaplarını ayrı ayrı yükle. Orijinal dosya saklanmaz.</div><section class="panel"><h2>Banka dosyanı aktar</h2><form id="upload" class="form-grid"><label>Hedef hesap<select name="account" required>${options(state.preview?.account_id || state.account)}</select></label><label>Dosya (en fazla 8 MB)<input name="file" type="file" accept=".xlsx,.csv" required></label><div class="full toolbar"><button class="primary" type="submit">Önizleme oluştur</button><a href="./sample.csv" download>CSV şablonunu indir</a></div></form><p class="caption muted section-gap">Dosyalar önce kontrol edilir. Onayından önce hesabına kayıt eklenmez. Eski .xls dosyalarını Excel’den .xlsx olarak kaydet.</p></section>${p?`<section class="panel"><h2>Aktarım önizlemesi</h2><p class="caption muted">Hedef hesap: ${h(state.accounts.find(a=>a.id===p.account_id)?.name || '')}</p><p>${p.records.length} okunabilir hareket · <strong>${p.new_count} yeni</strong> · ${p.duplicate_count} mevcut kayıt</p>${p.errors.length||p.warnings.length?`<div class="notice error">Aktarım durduruldu. ${p.errors.map(e=>`Satır ${e.row}: ${h(e.message)}`).join('<br>')}${p.warnings.map(h).join('<br>')}</div>`:''}<div class="table-wrap"><table><thead><tr><th>Tarih</th><th>İşlem</th><th class="num">Tutar</th><th>Tür</th></tr></thead><tbody>${p.records.slice(0,15).map(t=>`<tr><td>${day(t.booked_at)}</td><td>${h(t.bank_type||t.description.slice(0,60))}</td><td class="num">${money(t.amount_cents)}</td><td>${h(names[t.kind])}</td></tr>`).join('')}</tbody></table></div><p class="caption muted">İlk 15 kayıt gösteriliyor. Onay, tüm geçerli kayıtları kapsar.</p><form id="confirm-import" class="stack section-gap">${p.opening_cents!==null?`<label class="checkbox"><input type="checkbox" name="opening" ${state.accounts.find(a=>a.id===p.account_id)?.count===0?'checked':''} ${state.accounts.find(a=>a.id===p.account_id)?.count>0?'disabled':''}>Boş hesabın başlangıç bakiyesini dökümden al: ${money(p.opening_cents)}</label>`:''}<button class="primary" type="submit" ${p.errors.length||p.warnings.length||!p.new_count?'disabled':''}>${p.new_count} yeni işlemi aktar</button></form></section>`:''}<section class="panel"><h2>Aktarım geçmişi</h2>${state.batches.length?`<div class="table-wrap"><table><thead><tr><th>Hesap</th><th>Aktarım tarihi</th><th>Kayıt</th><th></th></tr></thead><tbody>${state.batches.map(b=>`<tr><td>${h(b.account_name)}</td><td>${day(b.created_at)}</td><td>${b.added}</td><td><button class="small danger" data-undo="${h(b.id)}">Geri al</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">Henüz aktarım yok.</p>'}</section>`;
+}
+function accountsView() {
+  return `<div class="grid-two"><section class="panel"><h2>Hesapların</h2>${state.accounts.length?state.accounts.map(a=>`<div class="row account-row"><div><strong>${h(a.name)}</strong><p>${a.count} kayıt · Başlangıç ${money(a.opening_cents)}</p></div><strong>${money(a.balance_cents)}</strong></div>`).join(''):'<p class="empty">Banka veya nakit hesabını ekleyerek başla.</p>'}</section><section class="panel"><h2>Yeni hesap</h2><form id="account" class="stack"><label>Hesap adı<input name="name" placeholder="Örn. VakıfBank TL" required maxlength="80"></label><label>Başlangıç bakiyesi (TL)<input name="opening" value="0" inputmode="decimal" required></label><p class="caption muted">İlk banka dosyanda bakiye bilgisi varsa başlangıcı aktarım sırasında dökümden alabilirsin. Bu tutarı ayrıca gelir olarak ekleme.</p><button class="primary" type="submit">Hesap oluştur</button></form></section></div>`;
+}
+function settingsView() {
+  return `<section class="panel"><h2>Verilerin senin kontrolünde</h2><p>Hesaplarını, işlemlerini ve bağlı fişlerini ZIP olarak indirebilirsin. Dosya kişisel finans bilgilerini içerir; güvenli bir yerde sakla.</p><button class="primary" data-action="export">Verilerimi indir</button><p class="caption muted section-gap">Bu dışa aktarım arşiv amaçlıdır. ZIP dosyasından otomatik geri yükleme bu sürümde yok.</p></section><section class="panel"><h2>Bu sürümde</h2><p>Hesaplar, manuel kayıt, banka dosyası aktarımı, nakit akışı raporları ve işleme fiş bağlama kullanılabilir.</p><p class="muted">Fiş içeriğini otomatik okuma, ürün bazında bölüştürme, bütçe/taksit planlama ve AI senaryoları sonraki fazlardadır. Fiş görseli yüklemek mevcut işlem tutarını değiştirmez.</p><p class="caption muted">Ücretsiz sunucu ilk istekte bekletebilir. Uzun süre kullanılmayan veritabanının yeniden açılması gerekebilir.</p></section><section class="panel"><h2>Gizlilik ve kullanım</h2><p>Veriler yalnızca hesabına giriş yapıldığında sunulur. Orijinal banka dosyası saklanmaz; işlem açıklamaları ve fişler kişisel bilgi içerebilir. Verilerin API, veritabanı ve dosya deposunu barındıran hizmetlerde işlenir.</p><p class="caption muted">Önizleme kayıtları 30 dakika sonra geçersiz olur ve sonraki aktarımda temizlenir. Oturum 8 saat geçerlidir. Tarayıcı finansal verileri çevrimdışı saklamaz. Parolanı unutursan uygulama yöneticisinden parola sıfırlamasını iste.</p><button data-action="logout">Çıkış yap</button></section><section class="panel"><h2>Hesabımı sil</h2><p>Hesabın, işlemlerin ve bağlı fişlerin silinir. Önce dışa aktarım almanı öneririz. İşlem geri alınamaz; daha önce alınmış yönetici yedekleri saklama süresi dolana kadar bulunabilir.</p><button class="danger" data-action="delete-me">Hesabımı ve verilerimi sil</button></section>`;
+}
+function render() {
+  if (!state.token) {root.innerHTML=authView();return;}
+  const contents={overview,transactions:transactionsView,imports:importsView,accounts:accountsView,settings:settingsView};
+  root.innerHTML=`<div class="shell"><aside><div class="brand"><img src="./icon.svg" alt=""><span>budgie</span></div><nav aria-label="Ana menü">${Object.entries(pages).map(([key,label])=>`<button data-page="${key}" class="${state.page===key?'active':''}" ${state.page===key?'aria-current="page"':''}>${label}</button>`).join('')}</nav><div class="aside-bottom"><span class="tag">Kişisel finans</span><p>${h(state.email)}</p><button class="small quiet" data-action="logout">Çıkış yap</button></div></aside><main><header><div><p class="eyebrow">Finansal durumun</p><h1>${pages[state.page]}</h1><p class="muted caption">${state.page==='overview'?'Para hareketlerini gör, ayrıntıları kontrol et.':'Kayıtlarını incele ve güncel tut.'}</p></div><span class="tag">İlk pilot · TL hesaplar</span></header>${contents[state.page]()}<footer class="footer">Budgie · Kayıtlarına dayalı finansal takip</footer></main></div>`;
+  root.querySelectorAll('[data-width]').forEach(el=>el.style.width=el.dataset.width+'%');
+}
+async function refresh() {
+  const query=new URLSearchParams();if(state.account)query.set('account_id',state.account);if(state.month)query.set('month',state.month);
+  const tq=new URLSearchParams(query);tq.set('limit','50');tq.set('offset',String(state.offset));if(state.kind)tq.set('kind',state.kind);
+  const [accounts,report,transactions,batches]=await Promise.all([api('/accounts'),api('/reports?'+query),api('/transactions?'+tq),api('/imports')]);
+  state.accounts=accounts;state.report=report;state.transactions=transactions;state.batches=batches;render();
+}
+function showTransactionForm() {
+  document.querySelector('#detail-content').innerHTML=`<div class="panel-head"><h2>İşlem ekle</h2><button data-action="close">Kapat</button></div><form id="transaction" class="form-grid"><label>Hesap<select name="account" required>${options(state.account)}</select></label><label>Tarih<input type="date" name="date" value="${localToday()}" required></label><label>Tutar (TL)<input name="amount" placeholder="Gider için -250,00" inputmode="decimal" required></label><label>İşlem türü<select name="kind">${kinds('expense')}</select></label><label>Kategori<input name="category" maxlength="80" placeholder="Örn. Market"></label><label>Açıklama<input name="description" maxlength="2000"></label><button class="primary full" type="submit">Kaydet</button></form>`;
+  modal.showModal();
+}
+async function detail(id) {
+  const tx=state.transactions.items.find(t=>t.id===id);if(!tx)return;
+  const receipts=await api(`/transactions/${id}/receipts`);
+  state.receiptUrls.forEach(URL.revokeObjectURL);state.receiptUrls=[];
+  document.querySelector('#detail-content').innerHTML=`<div class="panel-head"><h2>İşlem detayı</h2><button data-action="close">Kapat</button></div><p class="value ${tx.amount_cents>=0?'positive':'negative'}">${money(tx.amount_cents)}</p><p class="muted">${day(tx.booked_at)} · ${h(tx.account_name)}</p><p class="description">${h(tx.description)}</p><form id="classification" data-id="${h(id)}" class="form-grid section-gap"><label>İşlem türü<select name="kind">${kinds(tx.kind)}</select></label><label>Kategori<input name="category" value="${h(tx.category)}" maxlength="80"></label><button class="primary full" type="submit">Sınıflandırmayı kaydet</button></form><h3 class="section-gap">Bağlı fişler</h3><p class="caption muted">Fiş bu kayda eklenir; ikinci bir harcama oluşturmaz. Bu sürümde otomatik metin okuma yok.</p><div class="receipt-list">${receipts.map(r=>`<div class="receipt-card"><img id="receipt-${h(r.id)}" alt="Bağlı fiş görseli"><button class="danger small" data-remove-receipt="${h(r.id)}" data-tx="${h(id)}">Fişi kaldır</button></div>`).join('')}</div><form id="receipt" data-id="${h(id)}" class="stack section-gap"><label>Fiş fotoğrafı<input type="file" name="file" accept="image/jpeg,image/png,image/webp" required></label><button type="submit">Fişi bu işleme bağla</button></form>${!tx.batch_id?`<button class="danger section-gap" data-delete-tx="${h(id)}">Manuel işlemi sil</button>`:''}`;
+  if(!modal.open)modal.showModal();
+  for(const receipt of receipts) {
+    try {const blob=await api('/receipts/'+receipt.id,{blob:true});const url=URL.createObjectURL(blob);state.receiptUrls.push(url);const image=document.getElementById('receipt-'+receipt.id);if(image)image.src=url;}
+    catch(error){toast(error.message,true);}
+  }
+}
+async function handleSubmit(event) {
+  event.preventDefault();const form=event.target;const data=new FormData(form);const button=form.querySelector('button[type="submit"]');
+  if(button)button.disabled=true;
+  try {
+    if(form.id==='auth') {
+      const body=Object.fromEntries(data);
+      if(state.authMode==='register') {await api('/auth/register',{method:'POST',body});state.authMode='login';render();toast('Hesabın oluşturuldu. Giriş yapabilirsin.');}
+      else {const result=await api('/auth/login',{method:'POST',body});state.token=result.access_token;state.email=result.email;state.page='overview';try {await refresh();} catch(error){clearSession();render();throw error;}}
+    } else if(form.id==='account') {await api('/accounts',{method:'POST',body:{name:data.get('name'),opening_cents:cents(data.get('opening'))}});await refresh();toast('Hesap oluşturuldu.');}
+    else if(form.id==='filters') {state.account=data.get('account');state.month=data.get('month');state.kind=data.get('kind')||'';state.offset=0;await refresh();}
+    else if(form.id==='upload') {const file=data.get('file');if(file.size>8*1024*1024)throw new Error('Dosya en fazla 8 MB olabilir.');const body=new FormData();body.append('file',file);const account=data.get('account');const result=await api(`/imports/${account}/preview`,{method:'POST',body});state.preview={...result,account_id:account};render();}
+    else if(form.id==='confirm-import') {const result=await api(`/imports/${state.preview.id}/confirm`,{method:'POST',body:{use_statement_opening:data.get('opening')==='on'}});state.preview=null;await refresh();toast(`${result.added} işlem aktarıldı, ${result.skipped} mevcut kayıt atlandı.`);}
+    else if(form.id==='transaction') {await api('/transactions',{method:'POST',body:{account_id:data.get('account'),booked_at:data.get('date'),amount_cents:cents(data.get('amount')),kind:data.get('kind'),category:data.get('category'),description:data.get('description')}});closeModal();await refresh();toast('İşlem eklendi.');}
+    else if(form.id==='classification') {await api('/transactions/'+form.dataset.id,{method:'PATCH',body:{kind:data.get('kind'),category:data.get('category')}});closeModal();await refresh();toast('Sınıflandırma kaydedildi.');}
+    else if(form.id==='receipt') {const body=new FormData();body.append('file',data.get('file'));await api(`/transactions/${form.dataset.id}/receipts`,{method:'POST',body});await refresh();await detail(form.dataset.id);toast('Fiş bağlandı.');}
+  } catch(error){toast(error.message,true);} finally{if(button)button.disabled=false;}
+}
+async function handleClick(event) {
+  const button=event.target.closest('button');if(!button)return;
+  try {
+    if(button.dataset.page) {state.page=button.dataset.page;state.offset=0;await refresh();}
+    else if(button.dataset.auth) {state.authMode=button.dataset.auth;render();}
+    else if(button.dataset.detail) await detail(button.dataset.detail);
+    else if(button.dataset.undo && confirm('Bu aktarımın tüm işlemleri kaldırılacak. Geri almak istiyor musun?')) {await api('/imports/'+button.dataset.undo,{method:'DELETE'});state.preview=null;await refresh();toast('Aktarım geri alındı.');}
+    else if(button.dataset.removeReceipt && confirm('Bu fişi kaldırmak istiyor musun?')) {await api('/receipts/'+button.dataset.removeReceipt,{method:'DELETE'});await refresh();await detail(button.dataset.tx);}
+    else if(button.dataset.deleteTx && confirm('Bu manuel işlem silinsin mi?')) {await api('/transactions/'+button.dataset.deleteTx,{method:'DELETE'});closeModal();await refresh();}
+    else if(button.dataset.action==='close') closeModal();
+    else if(button.dataset.action==='new-transaction') {if(!state.accounts.length)throw new Error('Önce hesap oluştur.');showTransactionForm();}
+    else if(button.dataset.action==='logout') {try{await api('/auth/logout',{method:'POST'});}finally{clearSession();render();}}
+    else if(button.dataset.action==='reset-filters') {state.account='';state.month='';state.kind='';state.offset=0;await refresh();}
+    else if(button.dataset.action==='unclassified') {state.page='transactions';state.kind='unclassified';state.offset=0;await refresh();}
+    else if(button.dataset.action==='next') {state.offset+=50;await refresh();}
+    else if(button.dataset.action==='previous') {state.offset=Math.max(0,state.offset-50);await refresh();}
+    else if(button.dataset.action==='export') {button.disabled=true;try{const blob=await api('/export',{blob:true});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='budgie-export.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}finally{button.disabled=false;}}
+    else if(button.dataset.action==='delete-me') {const password=prompt('Hesabını ve tüm verilerini silmek için parolanı gir. Bu işlem geri alınamaz.');if(password){await api('/me',{method:'DELETE',body:{password}});clearSession();render();toast('Hesabın ve verilerin silindi.');}}
+  } catch(error){toast(error.message,true);}
+}
+document.addEventListener('submit',handleSubmit);
+document.addEventListener('click',handleClick);
+modal.addEventListener('cancel',()=>{state.receiptUrls.forEach(URL.revokeObjectURL);state.receiptUrls=[];});
+window.addEventListener('offline',()=>toast('Çevrimdışısın. İşlem yapmak için internet bağlantısı gerekli.',true));
+if('serviceWorker' in navigator && location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
+render();
