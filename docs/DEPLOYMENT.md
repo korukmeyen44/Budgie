@@ -69,7 +69,7 @@ Depo: `korukmeyen44/Budgie`.
 3. `main` dalına gönderim, testlerden sonra yalnızca `frontend/` dosyalarını `dist/` içine derler ve Pages'e yayınlar. API_URL boşsa build başarısız olur.
 4. Beklenen adres: `https://korukmeyen44.github.io/Budgie/`. Yayının gerçek URL'sini Actions çıktısından doğrula.
 
-Frontend build allowlist kullanır: hesap dökümleri, `.env`, veritabanı, fişler, test dosyaları ve backend kodu Pages paketine girmez. Depo `.gitignore` dosyası tüm XLSX/XLS/CSV dosyalarını hariç tutar; yalnızca sentetik frontend/sample.csv açıkça izlenir. Gerçek banka dosyası zaten depo kökünün dışında tutulmalıdır.
+Frontend build öncesinde CI, npm kilidinden OCR varlıklarını hazırlar. Ayrıntılar: [OCR.md](OCR.md). Frontend build allowlist kullanır: hesap dökümleri, `.env`, veritabanı, fişler, test dosyaları ve backend kodu Pages paketine girmez. Depo `.gitignore` dosyası tüm XLSX/XLS/CSV dosyalarını hariç tutar; yalnızca sentetik frontend/sample.csv açıkça izlenir. Gerçek banka dosyası zaten depo kökünün dışında tutulmalıdır.
 
 Ön yüz, finansal veri içermeyen giriş ekranıyla herkese açık olur. Kullanıcı kayıtları ve fişler API yetkilendirmesiyle korunur. GitHub Pages kaynak deposunun public/private durumunu GitHub planına göre değerlendir.
 
@@ -103,4 +103,4 @@ Yerel testlerin geçmesi canlı bağlantı doğrulaması değildir. Yukarıdaki 
 
 ## Güncelleme ve geri dönüş
 
-Bu sürüm şema v1'dir, tablolar `IF NOT EXISTS` ile kurulur. Bundan sonraki şema değişiklikleri için versiyonlu migration eklenmelidir; mevcut kolonları sessizce değiştirme. Yayın öncesi yedek al. Frontend için önceki commit'e dön; Render için önceki başarılı deployment'ı seç. Şema değiştiyse kod geri dönüşünün tek başına yeterli olacağını varsayma.
+Bu sürüm şema v2'dir (OCR tabloları eklenir), tablolar `IF NOT EXISTS` ile kurulur. Bundan sonraki şema değişiklikleri için versiyonlu migration eklenmelidir; mevcut kolonları sessizce değiştirme. Yayın öncesi yedek al. Frontend için önceki commit'e dön; Render için önceki başarılı deployment'ı seç. Şema değiştiyse kod geri dönüşünün tek başına yeterli olacağını varsayma.

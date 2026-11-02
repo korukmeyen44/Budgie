@@ -117,10 +117,19 @@ def initialize():
           key TEXT NOT NULL, at INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS login_rate ON login_attempts(key, at);
         CREATE INDEX IF NOT EXISTS receipt_tx ON receipts(transaction_id);
-        PRAGMA user_version=1;
+        CREATE TABLE IF NOT EXISTS receipt_captures (
+          id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          request_key TEXT NOT NULL, digest TEXT NOT NULL, image_hash TEXT NOT NULL,
+          transaction_id TEXT NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+          receipt_id TEXT NOT NULL REFERENCES receipts(id) ON DELETE CASCADE,
+          merchant TEXT NOT NULL, ocr_text TEXT NOT NULL,
+          UNIQUE(user_id,request_key), UNIQUE(user_id,image_hash));
+        CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY);
+        INSERT INTO schema_migrations(version) VALUES (2) ON CONFLICT DO NOTHING;
+        PRAGMA user_version=2;
         ''')
         if url:
-            tables = ['users','invites','sessions','accounts','batches','previews','transactions','receipts','login_attempts']
+            tables = ['users','invites','sessions','accounts','batches','previews','transactions','receipts','login_attempts','receipt_captures','schema_migrations']
             for table in tables:
                 db.execute(f'ALTER TABLE {table} ENABLE ROW LEVEL SECURITY')
             for role in ('anon','authenticated'):

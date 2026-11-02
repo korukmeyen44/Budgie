@@ -7,6 +7,7 @@ data/
 backups/
 dist/
 node_modules/
+frontend/vendor/
 *.xlsx
 *.xls
 *.csv

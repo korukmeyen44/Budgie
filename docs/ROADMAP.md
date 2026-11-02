@@ -9,7 +9,7 @@ Her sprintte tek kullanıcı hedefi, kabul ölçütleri ve çalışan artım. Ö
 | 2 — Dosya aktarımı | Uygulandı, canlı pilot bekliyor | XLSX/CSV önizleme, hatalarda atomik ret, tekrar kontrolü, geri alma |
 | 3 — Planlama | Bekliyor | Bütçe, düzenli ödeme, taksit, birikim hedefi |
 | 4 — Portföy | Bekliyor | Varlık miktarı, maliyet, değerleme tarihi; nakit hareketinden ayrı portföy |
-| 5 — Fiş | Görsel bağlama uygulandı; OCR bekliyor | Mevcut işleme fiş; sonrasında toplam/işletme/tarih çıkarımı ve kategori bölüştürme |
+| 5 — Fiş | Tesseract.js OCR ve onaylı gider aktarımı uygulandı | Fişten toplam/işletme/tarih önerisi; mevcut giderle bağlama veya yeni gider; kategori bölüştürme bekliyor |
 | 6 — AI | Bekliyor | Hesaplama motoruna bağlı açıklamalar ve senaryo karşılaştırması |
 
 İlk pilot hedefi: hesap aç → VakıfBank dosyasını önizle → aktar → nakit hareketini gör → belirsiz işlemi sınıflandır → fişi bağla → veriyi dışa aktar.

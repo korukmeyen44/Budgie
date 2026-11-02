@@ -13,7 +13,7 @@ Yakın çevreyle kullanım için Türkçe kişisel finans PWA'sı. Statik ön y�
 - Kullanıcı verisi ve fişlerini ZIP dışa aktarma; parola doğrulamalı hesap silme.
 - Mobil arayüz, PWA manifesti; yalnızca herkese açık uygulama dosyalarını önbelleğe alan service worker.
 
-**Otomatik OCR, ürün satırı ayrıştırma, AI, bütçe/taksit planlama, canlı yatırım fiyatı ve ZIP geri yükleme henüz uygulanmadı.** Yatırım hareketleri dökümdeki nakit hareketlerinden izlenir; bu ekran toplam portföy veya yatırım kârı değildir.
+**Tesseract.js ile fişten gider aktarımı eklendi. Ürün satırı ayrıştırma, AI, bütçe/taksit planlama, canlı yatırım fiyatı ve ZIP geri yükleme henüz uygulanmadı.** Yatırım hareketleri dökümdeki nakit hareketlerinden izlenir; bu ekran toplam portföy veya yatırım kârı değildir.
 
 ## Yerelde başlatma (PowerShell)
 
@@ -38,6 +38,10 @@ python -m http.server 5173 --bind 127.0.0.1 --directory frontend
 Ön yüz: <http://localhost:5173>. Yerel API: <http://127.0.0.1:8000/docs>.
 
 Yerelde `DATABASE_URL` yoksa SQLite ve `backend/data/` kullanılır. Bu geliştirme içindir. Üretim ortamı kalıcı PostgreSQL ve özel dosya deposu yapılandırılmadan açılmaz. `.env.example` belge niteliğindedir; `.env` kendiliğinden yüklenmez. Değişkenleri süreç ortamına tanımla; gerçek `.env` dosyasını commit etme.
+
+## OCR ile fişten gider
+
+Depo kökünde `npm ci --ignore-scripts` ve `npm run prepare:ocr` çalıştır. Ardından **Fişten gider** bölümünden fotoğrafı okut; işletme, tarih, toplam ve kategori önerisini kontrol edip kaydet. OCR tarayıcıda çalışır; ücretli OCR API anahtarı gerekmez. Ayrıntılar: [docs/OCR.md](docs/OCR.md).
 
 ## İlk aktarım
 

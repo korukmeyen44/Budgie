@@ -10,11 +10,11 @@ import warnings
 import zipfile
 from collections import defaultdict
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError, InvalidHashError
-from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -71,7 +71,7 @@ class BodyLimit:
     async def __call__(self, scope, receive, send):
         if scope['type'] != 'http' or scope['method'] not in ('POST', 'PUT', 'PATCH', 'DELETE'):
             return await self.app(scope, receive, send)
-        limit = MAX_UPLOAD + 65536 if scope['path'].endswith(('/preview', '/receipts')) else 65536
+        limit = MAX_UPLOAD + 65536 if scope['path'].endswith(('/preview', '/receipts')) or scope['path']=='/receipt-expenses' else 65536
         chunks, total = [], 0
         while True:
             message = await receive()
@@ -438,9 +438,7 @@ def reports(account_id:str|None=None,month:str|None=None,current=Depends(user)):
             'categories':[{'category':k,'amount_cents':v} for k,v in sorted(categories.items(),key=lambda x:-x[1])]}
 
 
-@app.post('/transactions/{transaction_id}/receipts',status_code=201)
-async def upload_receipt(transaction_id:str,file:UploadFile,current=Depends(user)):
-    content=await file.read(MAX_UPLOAD+1)
+def prepare_receipt(content):
     if len(content)>MAX_UPLOAD:
         raise HTTPException(413,'Fiş en fazla 8 MB olabilir.')
     try:
@@ -455,6 +453,12 @@ async def upload_receipt(transaction_id:str,file:UploadFile,current=Depends(user
             content=output.getvalue()
     except (UnidentifiedImageError,ValueError,OSError,Image.DecompressionBombError,Image.DecompressionBombWarning):
         raise HTTPException(422,'Geçerli JPEG, PNG veya WebP görseli yükleyin.')
+    return content
+
+
+@app.post('/transactions/{transaction_id}/receipts',status_code=201)
+async def upload_receipt(transaction_id:str,file:UploadFile,current=Depends(user)):
+    content=prepare_receipt(await file.read(MAX_UPLOAD+1))
     receipt_id=uid();name=current['id']+'/'+receipt_id+'.jpg'
     with connect() as db:
         db.execute('BEGIN IMMEDIATE')
@@ -472,11 +476,95 @@ async def upload_receipt(transaction_id:str,file:UploadFile,current=Depends(user
     return {'id':receipt_id}
 
 
+class ReceiptExpense(BaseModel):
+    request_key:uuid.UUID
+    account_id:str
+    booked_at:str
+    total_cents:int=Field(gt=0,le=10**12)
+    merchant:str=Field(min_length=1,max_length=200)
+    category:str=Field(default='',max_length=80)
+    ocr_text:str=Field(default='',max_length=20000)
+    existing_transaction_id:str|None=None
+
+
+@app.get('/receipt-matches')
+def receipt_matches(account_id:str,booked_at:str,total_cents:int,current=Depends(user)):
+    try:
+        date=datetime.fromisoformat(date_value(booked_at))
+    except ValueError:
+        raise HTTPException(422,'Tarih geçersiz.')
+    with connect() as db:
+        own_account(db,account_id,current['id'])
+        rows=db.execute('''SELECT id,booked_at,description,kind FROM transactions WHERE account_id=?
+          AND amount_cents=? AND booked_at>=? AND booked_at<? AND kind IN ('expense','unclassified')
+          ORDER BY booked_at LIMIT 20''',(account_id,-abs(total_cents),(date-timedelta(days=3)).strftime('%Y-%m-%d'),(date+timedelta(days=4)).strftime('%Y-%m-%d'))).fetchall()
+    return [dict(row) for row in rows]
+
+
+@app.post('/receipt-expenses')
+async def receipt_expense(file:UploadFile,details:str=Form(...),current=Depends(user)):
+    try:
+        body=ReceiptExpense.model_validate_json(details)
+        date=date_value(body.booked_at)
+    except ValueError:
+        raise HTTPException(422,'Fiş alanlarını ve tarihi kontrol edin.')
+    if not body.merchant.strip():
+        raise HTTPException(422,'İşletme adı gerekli.')
+    raw=await file.read(MAX_UPLOAD+1)
+    if len(raw)>MAX_UPLOAD:
+        raise HTTPException(413,'Fiş en fazla 8 MB olabilir.')
+    image_hash=hashlib.sha256(raw).hexdigest()
+    digest=hashed(body.model_dump_json()+image_hash)
+    content=prepare_receipt(raw)
+    name=current['id']+'/'+uid()+'.jpg'
+    stored=False
+    try:
+        with connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            own_account(db,body.account_id,current['id'])
+            previous=db.execute('SELECT * FROM receipt_captures WHERE user_id=? AND request_key=?',(current['id'],str(body.request_key))).fetchone()
+            if previous:
+                if previous['digest']!=digest:
+                    raise HTTPException(409,'Bu kayıt isteği farklı alanlarla zaten tamamlandı.')
+                return {'transaction_id':previous['transaction_id'],'receipt_id':previous['receipt_id'],'replayed':True}
+            if db.execute('SELECT id FROM receipt_captures WHERE user_id=? AND image_hash=?',(current['id'],image_hash)).fetchone():
+                raise HTTPException(409,'Bu fiş fotoğrafı zaten kaydedildi. Mevcut gideri kontrol edin.')
+            count=db.execute('SELECT COUNT(*) AS n FROM receipts r JOIN transactions t ON t.id=r.transaction_id JOIN accounts a ON a.id=t.account_id WHERE a.user_id=?',(current['id'],)).fetchone()['n']
+            if count>=100:
+                raise HTTPException(400,'Pilot sınırı: kullanıcı başına 100 fiş.')
+            transaction_id=body.existing_transaction_id
+            if transaction_id:
+                tx=own_transaction(db,transaction_id,current['id'])
+                gap=abs((datetime.fromisoformat(tx['booked_at']).date()-datetime.fromisoformat(date).date()).days)
+                if tx['account_id']!=body.account_id or tx['amount_cents']!=-body.total_cents or tx['kind'] not in ('expense','unclassified') or gap>3:
+                    raise HTTPException(409,'Seçilen işlem hesap, tutar, tür veya tarih bakımından fişle uyuşmuyor.')
+                if db.execute('SELECT COUNT(*) AS n FROM receipts WHERE transaction_id=?',(transaction_id,)).fetchone()['n']>=5:
+                    raise HTTPException(400,'İşlem başına en fazla 5 fiş eklenebilir.')
+                db.execute('UPDATE transactions SET kind=?,category=? WHERE id=?',('expense',body.category.strip(),transaction_id))
+            else:
+                transaction_id=uid()
+                db.execute('''INSERT INTO transactions(id,account_id,booked_at,amount_cents,kind,category,description)
+                  VALUES (?,?,?,?,?,?,?)''',(transaction_id,body.account_id,date,-body.total_cents,'expense',body.category.strip(),body.merchant.strip()))
+            receipt_id=uid()
+            storage.put(name,content);stored=True
+            db.execute('INSERT INTO receipts(id,transaction_id,filename,created_at) VALUES (?,?,?,?)',(receipt_id,transaction_id,name,now()))
+            db.execute('''INSERT INTO receipt_captures(id,user_id,request_key,digest,image_hash,transaction_id,receipt_id,merchant,ocr_text)
+                VALUES (?,?,?,?,?,?,?,?,?)''',(uid(),current['id'],str(body.request_key),digest,image_hash,transaction_id,receipt_id,body.merchant.strip(),body.ocr_text))
+    except Exception as exc:
+        if stored:
+            try:storage.remove(name)
+            except Exception:pass
+        if isinstance(exc,HTTPException):raise
+        raise HTTPException(503,'Fiş kaydedilemedi; aynı formdan tekrar deneyebilirsiniz.')
+    return {'transaction_id':transaction_id,'receipt_id':receipt_id,'replayed':False}
+
+
 @app.get('/transactions/{transaction_id}/receipts')
 def receipt_list(transaction_id:str,current=Depends(user)):
     with connect() as db:
         own_transaction(db,transaction_id,current['id'])
-        rows=db.execute('SELECT id,created_at FROM receipts WHERE transaction_id=?',(transaction_id,)).fetchall()
+        rows=db.execute('''SELECT r.id,r.created_at,c.merchant,c.ocr_text FROM receipts r
+          LEFT JOIN receipt_captures c ON c.receipt_id=r.id WHERE r.transaction_id=?''',(transaction_id,)).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -517,6 +605,7 @@ def export(current=Depends(user)):
         data['transactions']=[dict(r) for r in db.execute('SELECT t.* FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE a.user_id=?',(current['id'],)).fetchall()]
         receipts=db.execute('SELECT r.* FROM receipts r JOIN transactions t ON t.id=r.transaction_id JOIN accounts a ON a.id=t.account_id WHERE a.user_id=?',(current['id'],)).fetchall()
         data['receipts']=[dict(r) for r in receipts]
+        data['receipt_captures']=[dict(r) for r in db.execute('SELECT transaction_id,receipt_id,merchant,ocr_text FROM receipt_captures WHERE user_id=?',(current['id'],)).fetchall()]
     output=tempfile.SpooledTemporaryFile(max_size=8*1024*1024,mode='w+b')
     try:
         with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as archive:

@@ -5,13 +5,17 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#254e43">
   <meta name="description" content="Hesaplarını, para hareketlerini ve fişlerini bir arada takip et.">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' https: http://localhost:8000 http://127.0.0.1:8000; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' https: http://localhost:8000 http://127.0.0.1:8000; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title>Budgie · Kişisel finans</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./style.css">
   <script src="./config.js"></script>
   <script src="./app.js" defer></script>
+  <script src="./receipt-parser.js" defer></script>
+  <script src="./receipt-image.js" defer></script>
+  <script src="./ocr.js" defer></script>
+  <script src="./receipt-ui.js" defer></script>
 </head>
 <body>
   <div id="app"></div>
