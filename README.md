@@ -13,7 +13,7 @@ Yakın çevreyle kullanım için Türkçe kişisel finans PWA'sı. Statik ön y�
 - Kullanıcı verisi ve fişlerini ZIP dışa aktarma; parola doğrulamalı hesap silme.
 - Mobil arayüz, PWA manifesti; yalnızca herkese açık uygulama dosyalarını önbelleğe alan service worker.
 
-**Tesseract.js ile fişten gider aktarımı eklendi. Ürün satırı ayrıştırma, AI, bütçe/taksit planlama, canlı yatırım fiyatı ve ZIP geri yükleme henüz uygulanmadı.** Yatırım hareketleri dökümdeki nakit hareketlerinden izlenir; bu ekran toplam portföy veya yatırım kârı değildir.
+**PaddleOCR ile fişten gider aktarımı eklendi. Ürün satırı ayrıştırma, AI, bütçe/taksit planlama, canlı yatırım fiyatı ve ZIP geri yükleme henüz uygulanmadı.** Yatırım hareketleri dökümdeki nakit hareketlerinden izlenir; bu ekran toplam portföy veya yatırım kârı değildir.
 
 ## Yerelde başlatma (PowerShell)
 
@@ -41,7 +41,7 @@ Yerelde `DATABASE_URL` yoksa SQLite ve `backend/data/` kullanılır. Bu gelişti
 
 ## OCR ile fişten gider
 
-Depo kökünde `npm ci --ignore-scripts` ve `npm run prepare:ocr` çalıştır. Ardından **Fişten gider** bölümünden fotoğrafı okut; işletme, tarih, toplam ve kategori önerisini kontrol edip kaydet. OCR tarayıcıda çalışır; ücretli OCR API anahtarı gerekmez. Ayrıntılar: [docs/OCR.md](docs/OCR.md).
+Depo kökünde `.venv\Scripts\python.exe -m pip install -r backend/requirements-ocr.txt` çalıştır. `backend` dizininde `..\.venv\Scripts\python.exe -m budgie.ocr` ile modelleri bir kez hazırla. Ardından **Fişten gider** bölümünden fotoğrafı okut; işletme, tarih, toplam ve kategori önerisini kontrol edip kaydet. OCR kendi FastAPI sunucunda CPU üzerinde çalışır; ücretli OCR API anahtarı gerekmez. Fotoğraf okuma sırasında API’ye gönderilir. Ayrıntılar: [docs/OCR.md](docs/OCR.md).
 
 ## İlk aktarım
 

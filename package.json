@@ -2,12 +2,6 @@
   "name": "budgie-frontend",
   "private": true,
   "scripts": {
-    "prepare:ocr": "node scripts/prepare_ocr.cjs",
     "test": "node --test tests/*.test.cjs"
-  },
-  "dependencies": {
-    "tesseract.js": "7.0.0",
-    "@tesseract.js-data/tur": "1.0.0",
-    "@tesseract.js-data/eng": "1.0.0"
   }
 }

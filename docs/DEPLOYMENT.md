@@ -13,6 +13,8 @@ Başlangıç ücretsiz planlara göre tasarlandı; hesap açma, kota ve plan uyg
 
 Resmi kaynaklar (2 Kasım 2026 kontrolü): [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages), [Render Free](https://render.com/docs/free), [Supabase fiyatlandırma](https://supabase.com/pricing), [Supabase duraklama](https://supabase.com/docs/guides/platform/free-project-pausing), [CORS](https://fastapi.tiangolo.com/tutorial/cors/).
 
+PaddleOCR geçişi: OCR artık API sunucusunda çalışır. `render.yaml` ücretsiz planda OCR’ı `OCR_ENABLED=false` ile kapalı tutar; yerel geliştirmede açıktır. OCR için uygun RAM/CPU ölçülüp sunucu seçilmeli, modeller hazırlanmalı ve ardından `OCR_ENABLED=true` yapılmalı. Ayrıntılar: [OCR kurulumu](OCR.md). Otomatik ücretli plan yükseltmesi yapılmaz.
+
 ## 1. Ayrı Supabase projesi
 
 Budgie için ayrı bir Free proje oluştur. Başka uygulamanın projesine şema kurma. Render ile yakın bölge seç; örneğin Frankfurt. Güçlü veritabanı parolasını yalnızca gizli değişken olarak sakla.

@@ -9,6 +9,9 @@ services:
     envVars:
       - key: APP_ENV
         value: production
+      # Enable only after measuring PaddleOCR RAM on a suitably sized instance.
+      - key: OCR_ENABLED
+        value: false
       - key: DATABASE_URL
         sync: false
       - key: SUPABASE_URL

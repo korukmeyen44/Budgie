@@ -20,7 +20,11 @@
   const crop=cropRect(source.width,source.height,o),limit=preview?650000:6000000,scale=Math.min(preview?1:Math.max(1,Math.min(2,1200/crop.width)),Math.sqrt(limit/(crop.width*crop.height)));
   let c=canvas(Math.max(1,Math.round(crop.width*scale)),Math.max(1,Math.round(crop.height*scale)));c.getContext('2d').drawImage(source,crop.x,crop.y,crop.width,crop.height,0,0,c.width,c.height);source.width=source.height=1;
   let angle=Number(o.angle||0);if(!preview&&o.deskew!==false){const ratio=Math.min(1,500/c.width,1200/c.height),sample=canvas(Math.max(1,Math.round(c.width*ratio)),Math.max(1,Math.round(c.height*ratio)));sample.getContext('2d').drawImage(c,0,0,sample.width,sample.height);const pixels=sample.getContext('2d').getImageData(0,0,sample.width,sample.height).data,gray=new Uint8Array(sample.width*sample.height);for(let i=0;i<gray.length;i++)gray[i]=(pixels[i*4]+pixels[i*4+1]+pixels[i*4+2])/3;angle+=estimateSkew(gray,sample.width,sample.height);}
-  if(angle)c=rotate(c,angle);const result=canvas(c.width+24,c.height+24);result.getContext('2d').drawImage(c,12,12);return {canvas:result,angle};
+  if(angle)c=rotate(c,angle);
+  // Rotation and the border can grow the image beyond the initial pixel budget.
+  const finalScale=Math.min(1,Math.sqrt(limit/((c.width+24)*(c.height+24))));
+  const result=canvas(Math.max(1,Math.floor((c.width+24)*finalScale)),Math.max(1,Math.floor((c.height+24)*finalScale)));
+  const ctx=result.getContext('2d');ctx.scale(finalScale,finalScale);ctx.drawImage(c,12,12);return {canvas:result,angle};
  }
  function enhanced(source){const c=canvas(source.width,source.height),ctx=c.getContext('2d');ctx.drawImage(source,0,0);const data=ctx.getImageData(0,0,c.width,c.height);adaptive(data.data,c.width,c.height);ctx.putImageData(data,0,0);return c;}
  const api={cropRect,estimateSkew,adaptive,prepare,enhanced};scope.BudgieImage=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;

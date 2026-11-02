@@ -1,5 +1,5 @@
 // Only the public app shell is cached. Financial API responses are never cached.
-const CACHE = 'budgie-shell-v4';
+const CACHE = 'budgie-shell-v5';
 const ASSETS = ['./', './index.html', './style.css', './app.js', './receipt-parser.js', './receipt-image.js', './receipt-ui.js', './ocr.js', './icon.svg', './icon-192.png', './icon-512.png', './manifest.webmanifest'];
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS))));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('budgie-shell-') && key !== CACHE).map(key => caches.delete(key))))));

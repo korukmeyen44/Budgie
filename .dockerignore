@@ -1,6 +1,7 @@
 *
 !backend/
 !backend/requirements.txt
+!backend/requirements-ocr.txt
 !backend/budgie/
 !backend/budgie/*.py
 !scripts/

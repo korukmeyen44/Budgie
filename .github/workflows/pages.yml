@@ -43,8 +43,10 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm audit --omit=dev --audit-level=high
-      - run: npm run prepare:ocr
-      - run: node scripts/smoke_ocr.cjs
+      - run: sudo apt-get update && sudo apt-get install -y libgomp1 libgl1 libglib2.0-0
+      - run: pip install -r backend/requirements-ocr.txt
+      - run: python -m pip_audit --disable-pip --no-deps -r backend/requirements-ocr.txt
+      - run: python scripts/smoke_ocr.py
   build:
     if: github.event_name != 'pull_request'
     needs: verify
@@ -58,7 +60,6 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts
-      - run: npm run prepare:ocr
       - run: python scripts/build_frontend.py
         env:
           API_URL: ${{ vars.API_URL }}

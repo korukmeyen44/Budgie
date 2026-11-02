@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 
 from .db import connect, initialize
 from .importer import KINDS, date_value, parse_statement
-from . import storage
+from . import storage, ocr
 from .config import production_errors
 
 passwords = PasswordHasher()
@@ -71,7 +71,7 @@ class BodyLimit:
     async def __call__(self, scope, receive, send):
         if scope['type'] != 'http' or scope['method'] not in ('POST', 'PUT', 'PATCH', 'DELETE'):
             return await self.app(scope, receive, send)
-        limit = MAX_UPLOAD + 65536 if scope['path'].endswith(('/preview', '/receipts')) or scope['path']=='/receipt-expenses' else 65536
+        limit = MAX_UPLOAD + 65536 if scope['path'].endswith(('/preview', '/receipts')) or scope['path'] in ('/receipt-expenses', '/ocr/recognize') else 65536
         chunks, total = [], 0
         while True:
             message = await receive()
@@ -217,6 +217,20 @@ def logout(credentials: HTTPAuthorizationCredentials = Depends(bearer), current=
 @app.get('/me')
 def me(current=Depends(user)):
     return current
+
+
+@app.post('/ocr/recognize')
+def recognize_receipt(file: UploadFile, current=Depends(user)):
+    timestamp = int(time.time())
+    key = 'ocr:' + current['id']
+    with connect() as db:
+        db.execute('BEGIN IMMEDIATE')
+        db.execute('DELETE FROM login_attempts WHERE key=? AND at<?', (key, timestamp-60))
+        count = db.execute('SELECT COUNT(*) AS n FROM login_attempts WHERE key=?', (key,)).fetchone()['n']
+        if count >= 12:
+            raise HTTPException(429, 'Bir dakikada en fazla 12 fiş okuma yapılabilir. Biraz bekleyin.')
+        db.execute('INSERT INTO login_attempts(key,at) VALUES (?,?)', (key, timestamp))
+    return ocr.recognize(file.file.read(MAX_UPLOAD + 1))
 
 
 class AccountInput(BaseModel):
