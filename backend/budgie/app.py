@@ -22,6 +22,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
 
 from .db import connect, initialize
+from .income_matching import link_payment, month_bounds, payment_state, require_income
 from .importer import KINDS, date_value, parse_statement
 from . import storage, ocr
 from .config import production_errors
@@ -260,6 +261,102 @@ def create_account(body:AccountInput,current=Depends(user)):
     return {'id':account_id}
 
 
+INCOME_SOURCES = {
+    'salary': 'Maaş',
+    'rental': 'Kira geliri',
+    'pension': 'Emekli maaşı',
+    'freelance': 'Serbest çalışma / ek iş',
+    'business': 'Ticari gelir',
+    'interest': 'Faiz / kâr payı',
+    'dividend': 'Temettü',
+    'scholarship': 'Burs',
+    'alimony': 'Nafaka',
+    'support': 'Düzenli destek',
+    'other': 'Diğer düzenli gelir',
+}
+
+
+class RecurringIncomeInput(BaseModel):
+    source: str
+    monthly_amount_cents: int = Field(strict=True, gt=0, le=10**12)
+
+
+def recurring_income_items(db, user_id):
+    rows = db.execute('''SELECT id,source,monthly_amount_cents FROM recurring_income
+                         WHERE user_id=? ORDER BY source,id''', (user_id,)).fetchall()
+    return [dict(row) for row in rows]
+
+
+@app.get('/recurring-income')
+def recurring_income(month: str | None = None, current=Depends(user)):
+    with connect() as db:
+        items = recurring_income_items(db, current['id'])
+        result = {
+            'currency': 'TRY',
+            'sources': [{'id': key, 'label': label} for key, label in INCOME_SOURCES.items()],
+            'items': items,
+            'total_monthly_cents': sum(item['monthly_amount_cents'] for item in items),
+        }
+        if month is not None:
+            result['payments'] = payment_state(db, current['id'], month, items)
+    return result
+
+
+@app.post('/recurring-income', status_code=201)
+def add_recurring_income(body: RecurringIncomeInput, current=Depends(user)):
+    if body.source not in INCOME_SOURCES:
+        raise HTTPException(422, 'Listeden bir gelir kaynağı seçin.')
+    income_id = uid()
+    with connect() as db:
+        db.execute('''INSERT INTO recurring_income(id,user_id,source,monthly_amount_cents)
+                      VALUES (?,?,?,?)''', (income_id, current['id'], body.source, body.monthly_amount_cents))
+    return {'id': income_id}
+
+
+@app.put('/recurring-income/{income_id}')
+def update_recurring_income(income_id: str, body: RecurringIncomeInput, current=Depends(user)):
+    if body.source not in INCOME_SOURCES:
+        raise HTTPException(422, 'Listeden bir gelir kaynağı seçin.')
+    with connect() as db:
+        result = db.execute('''UPDATE recurring_income SET source=?,monthly_amount_cents=?
+                               WHERE id=? AND user_id=?''', (body.source, body.monthly_amount_cents, income_id, current['id']))
+        if not result.rowcount:
+            raise HTTPException(404, 'Gelir kaydı bulunamadı.')
+    return {'ok': True}
+
+
+@app.delete('/recurring-income/{income_id}')
+def delete_recurring_income(income_id: str, current=Depends(user)):
+    with connect() as db:
+        db.execute('BEGIN IMMEDIATE')
+        result = db.execute('DELETE FROM recurring_income WHERE id=? AND user_id=?', (income_id, current['id']))
+        if not result.rowcount:
+            raise HTTPException(404, 'Gelir kaydı bulunamadı.')
+    return {'ok': True}
+
+
+class IncomePaymentInput(BaseModel):
+    transaction_id: str = Field(min_length=1, max_length=80)
+
+
+@app.put('/recurring-income/{income_id}/payments/{month}')
+def match_income_payment(income_id: str, month: str, body: IncomePaymentInput, current=Depends(user)):
+    with connect() as db:
+        db.execute('BEGIN IMMEDIATE')
+        link_payment(db, current['id'], income_id, month, body.transaction_id)
+    return {'ok': True}
+
+
+@app.delete('/recurring-income/{income_id}/payments/{month}')
+def remove_income_payment(income_id: str, month: str, current=Depends(user)):
+    month_bounds(month)
+    with connect() as db:
+        db.execute('BEGIN IMMEDIATE')
+        require_income(db, current['id'], income_id)
+        db.execute('DELETE FROM recurring_income_payments WHERE income_id=? AND month=?', (income_id, month))
+    return {'ok': True}
+
+
 @app.get('/transactions')
 def transactions(account_id:str|None=None,month:str|None=None,kind:str|None=None,limit:int=200,offset:int=0,current=Depends(user)):
     clauses,params=['a.user_id=?'],[current['id']]
@@ -315,9 +412,12 @@ class Classification(BaseModel):
 @app.patch('/transactions/{transaction_id}')
 def update_transaction(transaction_id:str,body:Classification,current=Depends(user)):
     with connect() as db:
+        db.execute('BEGIN IMMEDIATE')
         tx=own_transaction(db,transaction_id,current['id'])
         validate_kind(body.kind,tx['amount_cents'])
         db.execute('UPDATE transactions SET kind=?,category=? WHERE id=?',(body.kind,body.category.strip(),transaction_id))
+        if body.kind != 'income':
+            db.execute('DELETE FROM recurring_income_payments WHERE transaction_id=?', (transaction_id,))
     return {'ok':True}
 
 
@@ -616,6 +716,11 @@ def export(current=Depends(user)):
     with connect() as db:
         data={'version':1,'exported_at':now(),'email':current['email']}
         data['accounts']=[dict(r) for r in db.execute('SELECT id,name,opening_cents,currency FROM accounts WHERE user_id=?',(current['id'],)).fetchall()]
+        data['transactions']=[dict(r) for r in db.execute('SELECT t.* FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE a.user_id=?',(current['id'],)).fetchall()]
+        data['recurring_income']=recurring_income_items(db, current['id'])
+        data['recurring_income_payments']=[dict(row) for row in db.execute('''SELECT p.income_id,p.month,p.transaction_id
+            FROM recurring_income_payments p JOIN recurring_income i ON i.id=p.income_id WHERE i.user_id=?''',
+            (current['id'],)).fetchall()]
         data['transactions']=[dict(r) for r in db.execute('SELECT t.* FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE a.user_id=?',(current['id'],)).fetchall()]
         receipts=db.execute('SELECT r.* FROM receipts r JOIN transactions t ON t.id=r.transaction_id JOIN accounts a ON a.id=t.account_id WHERE a.user_id=?',(current['id'],)).fetchall()
         data['receipts']=[dict(r) for r in receipts]

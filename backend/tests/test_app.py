@@ -95,6 +95,111 @@ def test_ownership_on_every_data_path(client):
     assert client.get('/accounts').status_code==401
 
 
+def test_recurring_income_is_private_and_separate_from_booked_income(client):
+    path = '/recurring-income'
+    owner = signup(client)
+    other = signup(client, 'other@example.test')
+    salary = {'source': 'salary', 'monthly_amount_cents': 3_500_050}
+    rent = {'source': 'rental', 'monthly_amount_cents': 1_200_000}
+    assert client.get(path).status_code == 401
+    assert client.post(path, headers=owner, json={**salary, 'source': 'unknown'}).status_code == 422
+    for amount in (0, -1, 1.5, True, 10**12 + 1):
+        assert client.post(path, headers=owner, json={**salary, 'monthly_amount_cents': amount}).status_code == 422
+
+    created = client.post(path, headers=owner, json=salary)
+    assert created.status_code == 201, created.text
+    salary_id = created.json()['id']
+    rent_id = client.post(path, headers=owner, json=rent).json()['id']
+    salary_path = f'{path}/{salary_id}'
+    assert client.get(path, headers=other).json()['items'] == []
+    assert client.put(salary_path, headers=other, json=salary).status_code == 404
+    assert client.delete(salary_path, headers=other).status_code == 404
+
+    revised = {**salary, 'monthly_amount_cents': 3_700_075}
+    assert client.put(salary_path, headers=owner, json=revised).status_code == 200
+    assert client.delete(f'{path}/{rent_id}', headers=owner).status_code == 200
+    income = client.get(path, headers=owner).json()
+    assert income['currency'] == 'TRY'
+    assert {'id': 'salary', 'label': 'Maaş'} in income['sources']
+    assert income['items'] == [{'id': salary_id, **revised}]
+    assert income['total_monthly_cents'] == revised['monthly_amount_cents']
+
+    aid = account(client, owner)
+    booked = {'account_id': aid, 'booked_at': '2026-10-03', 'amount_cents': 10000, 'kind': 'income'}
+    assert client.post('/transactions', headers=owner, json=booked).status_code == 201
+    assert client.get('/transactions', headers=owner).json()['total'] == 1
+    assert client.get('/accounts', headers=owner).json()[0]['balance_cents'] == 10000
+    assert client.get('/reports', headers=owner).json()['classified_income_cents'] == 10000
+
+    for headers, expected in ((owner, income['items']), (other, [])):
+        exported = client.get('/export', headers=headers)
+        with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
+            assert json.loads(archive.read('budgie.json'))['recurring_income'] == expected
+
+    assert client.request('DELETE', '/me', headers=owner, json={'password': 'correct-horse-123'}).status_code == 200
+    with connect() as db:
+        assert db.execute('SELECT COUNT(*) AS n FROM recurring_income').fetchone()['n'] == 0
+
+
+def test_match_income_uses_one_bank_transaction_and_follows_import_undo(client):
+    owner = signup(client)
+    other = signup(client, 'other@example.test')
+    aid = account(client, owner)
+    income = {'source': 'salary', 'monthly_amount_cents': 3_500_000}
+    iid = client.post('/recurring-income', headers=owner, json=income).json()['id']
+    other_iid = client.post('/recurring-income', headers=other, json=income).json()['id']
+    month = '2026-10'
+    path = f'/recurring-income/{iid}/payments/{month}'
+    csv = ('Tarih;Tutar;Açıklama\n2026-10-03;35000,00;Örnek AŞ Maaş ödemesi\n'
+           '2026-10-04;35000,00;Gelen EFT\n2026-10-05;35000,00;Maaş iadesi\n'
+           '2026-10-06;35000,00;Emekli maaşı\n2026-11-03;34900,00;Örnek AŞ Maaş ödemesi\n')
+    preview = upload(client, owner, aid, csv).json()
+    batch = client.post(f'/imports/{preview["id"]}/confirm', headers=owner, json={}).json()
+    assert batch['added'] == 5
+    records = client.get(f'/transactions?month={month}', headers=owner).json()['items']
+    salary, eft = [next(tx for tx in records if text in tx['description']) for text in ('Örnek AŞ', 'Gelen EFT')]
+    salary_body = {'transaction_id': salary['id']}
+    eft_body = {'transaction_id': eft['id']}
+    assert client.get('/recurring-income?month=2026-13', headers=owner).status_code == 422
+    before = client.get(f'/recurring-income?month={month}', headers=owner).json()['payments']
+    assert before['suggestions'][iid] == [salary['id']]
+    assert before['linked'] == {}
+    assert client.get(f'/recurring-income?month={month}', headers=other).json()['payments']['available'] == []
+    assert client.put(path, headers=other, json=salary_body).status_code == 404
+    assert client.put(f'/recurring-income/{other_iid}/payments/{month}', headers=other, json=salary_body).status_code == 404
+    assert client.put(f'/recurring-income/{iid}/payments/2026-11', headers=owner, json=salary_body).status_code == 422
+
+    for _ in range(2):
+        assert client.put(path, headers=owner, json=salary_body).status_code == 200
+    assert client.put(path, headers=owner, json=eft_body).status_code == 409
+    second_iid = client.post('/recurring-income', headers=owner, json=income).json()['id']
+    assert client.put(f'/recurring-income/{second_iid}/payments/{month}', headers=owner, json=salary_body).status_code == 409
+    paid = client.get(f'/recurring-income?month={month}', headers=owner).json()['payments']
+    assert paid['linked'][iid]['id'] == salary['id']
+    assert salary['id'] not in [tx['id'] for tx in paid['available']]
+    report = client.get(f'/reports?month={month}', headers=owner).json()
+    assert (report['count'], report['inflow_cents'], report['classified_income_cents']) == (4, 14_000_000, 3_500_000)
+    with zipfile.ZipFile(io.BytesIO(client.get('/export', headers=owner).content)) as archive:
+        assert json.loads(archive.read('budgie.json'))['recurring_income_payments'] == [
+            {'income_id': iid, 'month': month, **salary_body}]
+
+    november_path = f'/recurring-income/{iid}/payments/2026-11'
+    november = client.get('/recurring-income?month=2026-11', headers=owner).json()['payments']
+    assert november['linked'] == {} and not november['suggestions'][iid]
+    assert client.put(november_path, headers=owner, json={'transaction_id': november['available'][0]['id']}).status_code == 200
+    assert client.delete(path, headers=owner).status_code == 200
+    assert client.get(f'/reports?month={month}', headers=owner).json()['classified_income_cents'] == 3_500_000
+    again = client.get(f'/recurring-income?month={month}', headers=owner).json()['payments']
+    assert again['ambiguous'] == [salary['id']]
+    assert client.put(path, headers=owner, json=salary_body).status_code == 200
+    assert client.patch(f'/transactions/{salary["id"]}', headers=owner, json={'kind': 'transfer'}).status_code == 200
+    response = client.get(f'/recurring-income?month={month}', headers=owner).json()['payments']
+    assert response['linked'] == {} and salary['id'] not in [tx['id'] for tx in response['available']]
+    assert client.put(path, headers=owner, json=salary_body).status_code == 422
+    assert client.delete(f'/imports/{batch["batch_id"]}', headers=owner).status_code == 200
+    assert client.get('/recurring-income?month=2026-11', headers=owner).json()['payments']['linked'] == {}
+
+
 def test_receipt_attachment_privacy_export_and_deletion(client):
     headers=signup(client);aid=account(client,headers)
     tx=client.post('/transactions',headers=headers,json={'account_id':aid,'booked_at':'2026-10-03','amount_cents':-20000,'kind':'expense'}).json()['id']

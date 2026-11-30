@@ -6,6 +6,8 @@ Yakın çevreyle kullanım için Türkçe kişisel finans PWA'sı. Statik ön y�
 
 - Tek kullanımlık davetle kayıt, Argon2 parola saklama, süreli ve iptal edilebilir oturumlar.
 - Kişiye özel TL hesapları, başlangıç bakiyesi, manuel işlem ve sınıflandırma.
+- Gelirler ekranında maaş, kira ve diğer düzenli kaynaklar için aylık TL tutarı, düzenleme ve aylık toplam. Bu tutarlar, gerçekleşen işlemlerden ayrı izlenir ve ZIP dışa aktarımına dahildir.
+- Gelirler ekranında seçilen aya ait banka ödemesi önerilir veya elle seçilir. Eşleştirme mevcut banka hareketini gelir olarak işaretler ve yeni işlem oluşturmaz. Bağlantıyı kaldırmak hareketin gelir sınıflandırmasını değiştirmez.
 - VakıfBank hesap hareketleri `.xlsx` ve ortak şablonda `.csv` aktarımı.
 - Kaydetmeden önizleme; hatalı satırlarda aktarımı durdurma; tekrar yüklemede kayıt kontrolü; aktarımı geri alma.
 - Nakit giriş/çıkış raporu, aylık net değişim, tür dağılımı ve sınıflandırılmış gelir/gider.

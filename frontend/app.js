@@ -2,16 +2,17 @@
 const API = (window.BUDGIE_CONFIG?.apiUrl || '').replace(/\/$/, '');
 const root = document.querySelector('#app');
 const modal = document.querySelector('#detail');
-const state = { token: '', email: '', page: 'overview', account: '', month: '', kind: '', offset: 0, accounts: [], report: null, transactions: {items:[],total:0}, batches: [], preview: null, authMode: 'login', receiptUrls: [] };
+const state = { token: '', email: '', page: 'overview', account: '', month: '', kind: '', offset: 0, accounts: [], report: null, transactions: {items:[],total:0}, batches: [], preview: null, authMode: 'login', receiptUrls: [], recurringIncome: null };
 const names = {income:'Gelir',expense:'Gider',refund:'İade',transfer:'Hesaplar arası transfer',investment:'Yatırım hareketi',card_payment:'Kart borcu ödemesi',cash:'Nakit hareketi',fee:'Masraf',tax:'Vergi',unclassified:'Sınıflandırılmamış'};
-const pages = {overview:'Genel bakış',transactions:'İşlemler',receipts:'Fişten gider',imports:'Dosya aktarımı',accounts:'Hesaplar',settings:'Verilerim'};
+const pages = {overview:'Genel bakış',income:'Gelirler',transactions:'İşlemler',receipts:'Fişten gider',imports:'Dosya aktarımı',accounts:'Hesaplar',settings:'Verilerim'};
 const money = value => new Intl.NumberFormat('tr-TR',{style:'currency',currency:'TRY'}).format(Number(value)/100);
 const h = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const day = value => value ? String(value).slice(0,10).split('-').reverse().join('.') : '—';
 const localToday = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Istanbul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 function cents(value) {
   const text = String(value).trim().replace(/\s/g,'');
-  const normalized = text.includes(',') ? text.replace(/\./g,'').replace(',','.') : text;
+  const usesThousands = /^-?\d{1,3}(\.\d{3})+$/.test(text);
+  const normalized = text.includes(',') || usesThousands ? text.replace(/\./g,'').replace(',','.') : text;
   if (!/^-?\d+(\.\d{1,2})?$/.test(normalized)) throw new Error('Tutarı en fazla iki ondalıkla yazın. Örnek: 1250,50');
   const number = Math.round(Number(normalized)*100);
   if (!Number.isSafeInteger(number)) throw new Error('Tutar geçersiz.');
@@ -42,6 +43,7 @@ function clearSession() {
   discardReceipt();clearReceiptSource();
   state.token='';state.email='';state.accounts=[];state.report=null;state.transactions={items:[],total:0};state.preview=null;state.batches=[];
   state.account='';state.month='';state.kind='';state.offset=0;
+  state.recurringIncome=null;
   closeModal();
 }
 function closeModal() {modal.close();state.receiptUrls.forEach(URL.revokeObjectURL);state.receiptUrls=[];document.querySelector('#detail-content').replaceChildren();}
@@ -62,6 +64,69 @@ function overview() {
   const max=Math.max(1,...r.monthly.flatMap(m=>[m.inflow_cents,m.outflow_cents]));
   return `${filters()}<div class="cards"><article class="card"><div class="label">Hesaba giriş</div><div class="value positive">${money(r.inflow_cents)}</div><p>Transfer ve yatırım satışları dahil</p></article><article class="card"><div class="label">Hesaptan çıkış</div><div class="value">${money(r.outflow_cents)}</div><p>Yatırım ve kart ödemeleri dahil</p></article><article class="card"><div class="label">Net nakit hareketi</div><div class="value ${r.net_cents>=0?'positive':'negative'}">${money(r.net_cents)}</div><p>Seçili dönemde giriş − çıkış</p></article></div>${r.unclassified_count?`<div class="notice">${r.unclassified_count} hareket sınıflandırılmayı bekliyor. Gelir/gider raporu yalnızca sınıflandırılmış kayıtları içerir. <button class="link-button" data-action="unclassified">İncele</button></div>`:''}<div class="grid-two"><section class="panel"><h2>Aylık nakit akışı</h2><div class="legend"><span>Giriş</span><span>Çıkış</span></div><div class="monthly">${r.monthly.length?r.monthly.map(m=>`<div class="month-row"><span>${h(m.month.split('-').reverse().join('/'))}</span><div class="bars"><div class="bar in" data-width="${100*m.inflow_cents/max}"></div><div class="bar out" data-width="${100*m.outflow_cents/max}"></div></div><span class="num ${m.net_cents>=0?'positive':'negative'}">${money(m.net_cents)}</span></div>`).join(''):'<p class="empty">Dosyanı aktardığında aylık hareketlerin burada görünür.</p>'}</div></section><section class="panel"><div class="panel-head"><h2>Hesapların</h2><button class="small" data-page="accounts">Yönet</button></div>${state.accounts.length?state.accounts.map(a=>`<div class="row account-row"><div><strong>${h(a.name)}</strong><p>${a.count} kayıt · TL</p></div><strong>${money(a.balance_cents)}</strong></div>`).join(''):'<p class="empty">İlk hesabını oluştur.</p>'}<p class="caption muted section-gap">Bakiyeler tüm kayıt geçmişini içerir; dönem filtresinden etkilenmez.</p></section></div><div class="grid-two"><section class="panel"><h2>Sınıflandırılmış gelir / gider</h2><div class="row"><span>Gelir</span><strong class="positive">${money(r.classified_income_cents)}</strong></div><div class="row section-gap"><span>Gider, masraf ve vergi</span><strong>${money(r.classified_expense_cents)}</strong></div><p class="caption muted section-gap">Yatırım alımı, transfer, nakit çekimi ve kart borcu ödemesi bu gider toplamına dahil edilmez. İadeler giderden düşülür.</p></section><section class="panel"><h2>İşlem türleri</h2><div class="table-wrap"><table><thead><tr><th>Tür</th><th class="num">Adet</th><th class="num">Çıkış</th></tr></thead><tbody>${r.kinds.map(k=>`<tr><td>${h(names[k.kind])}</td><td class="num">${k.count}</td><td class="num">${money(k.outflow_cents)}</td></tr>`).join('')}</tbody></table></div></section></div><section class="panel"><div class="panel-head"><h2>Son hareketler</h2><button class="small" data-page="transactions">Tümünü gör</button></div>${transactionTable(state.transactions.items.slice(0,5))}</section>`;
 }
+function recurringIncomeFields(item) {
+  const sourceOptions=state.recurringIncome.sources.map(({id,label})=>
+    `<option value="${h(id)}" ${id===item?.source?'selected':''}>${h(label)}</option>`).join('');
+  const amount=item ? (item.monthly_amount_cents/100).toFixed(2).replace('.',',') : '';
+  return `<label>Gelir kaynağı<select name="source" required><option value="">Kaynak seçin</option>${sourceOptions}</select></label>
+    <label>Aylık tutar (TL)<input name="amount" value="${amount}" placeholder="Örn. 35.000,00" inputmode="decimal" required></label>`;
+}
+function paymentLabel(tx) {
+  return `${day(tx.booked_at)} · ${money(tx.amount_cents)} · ${tx.account_name}${tx.description ? ` · ${tx.description.slice(0,100)}` : ''}`;
+}
+function incomePayment(item, payments, availableById) {
+  const incomeId=h(item.id);
+  const linked=payments.linked[item.id];
+  if(linked) return `<div class="income-payment"><p><strong class="positive">Alındı</strong> · ${h(paymentLabel(linked))}</p>
+    <button class="small quiet" data-unlink-payment="${incomeId}">Bağlantıyı kaldır</button></div>`;
+  const suggested=payments.suggestions[item.id] || [];
+  const candidate=suggested.length===1 && !payments.ambiguous.includes(suggested[0]) ? availableById.get(suggested[0]) : null;
+  return `<div class="income-payment">
+    ${candidate ? `<p><strong>Olası ödeme</strong> · ${h(paymentLabel(candidate))}</p>` :
+      `<p class="muted">${suggested.length ? 'Olası ödemeyi seç' : 'Ödeme bekleniyor'}</p>`}
+    <div class="toolbar">${candidate ? `<button class="primary small" data-match-income="${incomeId}" data-payment-id="${h(candidate.id)}">Eşleştir</button>` : ''}
+      ${payments.available.length ? `<button class="small" data-select-payment="${incomeId}">${candidate ? 'Başka hareket seç' : 'Banka hareketi seç'}</button>` : ''}</div>
+  </div>`;
+}
+function incomeView() {
+  const income=state.recurringIncome;
+  const payments=income.payments;
+  const labels=new Map(income.sources.map(({id,label})=>[id,label]));
+  const availableById=new Map(payments.available.map(tx=>[tx.id,tx]));
+  return `<section class="panel"><h2>Düzenli gelir ekle</h2>
+    <p>Aylık eline geçen tutarı gir. Bu tutarlar gerçekleşen banka hareketlerinden ayrı izlenir.</p>
+    <form id="recurring-income" class="form-grid">${recurringIncomeFields()}
+      <div class="toolbar full"><button class="primary" type="submit">Gelir ekle</button></div>
+    </form></section>
+    <section class="panel"><div class="panel-head income-row"><h2>Toplam aylık düzenli gelir</h2>
+      <strong class="value positive">${money(income.total_monthly_cents)}</strong></div>
+      ${income.items.length ? `<form id="income-period" class="filters"><label>Ödeme ayı<input type="month" name="month" value="${h(payments.month)}" required></label>
+        <button type="submit">Göster</button></form>` + income.items.map(item=>`<div class="account-row">
+        <div class="row income-row"><div><strong>${h(labels.get(item.source) || item.source)}</strong><p>${money(item.monthly_amount_cents)} / ay</p></div>
+          <div class="toolbar"><button class="small" data-edit-income="${h(item.id)}" aria-label="${h(labels.get(item.source) || item.source)} kaydını düzenle">Düzenle</button>
+            <button class="small danger" data-delete-income="${h(item.id)}" aria-label="${h(labels.get(item.source) || item.source)} kaydını sil">Sil</button></div></div>
+        ${incomePayment(item,payments,availableById)}</div>`).join('') : '<p class="muted">Henüz düzenli gelir kaydın yok.</p>'}
+    </section>`;
+}
+function showPaymentSelection(incomeId) {
+  const payments=state.recurringIncome.payments;
+  const suggested=new Set(payments.suggestions[incomeId] || []);
+  const candidateOptions=payments.available.map(tx=>`<option value="${h(tx.id)}">${suggested.has(tx.id) ? 'Öneri · ' : ''}${h(paymentLabel(tx))}</option>`).join('');
+  document.querySelector('#detail-content').innerHTML=`<div class="panel-head"><h2>Banka hareketi seç</h2><button data-action="close">Kapat</button></div>
+    <p class="caption muted">Seçtiğin hareket gelir olarak rapora girer.</p>
+    <form id="match-income-payment" data-id="${h(incomeId)}" class="stack">
+      <label>Gelen ödeme<select name="transaction" required><option value="">Hareket seçin</option>${candidateOptions}</select></label>
+      <button class="primary" type="submit">Eşleştir</button>
+    </form>`;
+  modal.showModal();
+}
+function showIncomeEdit(item) {
+  document.querySelector('#detail-content').innerHTML=`<div class="panel-head"><h2>Geliri düzenle</h2><button data-action="close">Kapat</button></div>
+    <form id="edit-recurring-income" data-id="${h(item.id)}" class="form-grid">${recurringIncomeFields(item)}
+      <button class="primary full" type="submit">Değişiklikleri kaydet</button>
+    </form>`;
+  modal.showModal();
+}
 function transactionsView() {
   return `${filters(true)}<section class="panel"><div class="panel-head"><h2>${state.transactions.total} işlem</h2><button class="primary small" data-action="new-transaction">İşlem ekle</button></div>${transactionTable(state.transactions.items)}<div class="row section-gap"><button class="small" data-action="previous" ${state.offset===0?'disabled':''}>Önceki</button><span class="caption muted">${state.transactions.total?state.offset+1:0}–${Math.min(state.offset+50,state.transactions.total)} / ${state.transactions.total}</span><button class="small" data-action="next" ${state.offset+50>=state.transactions.total?'disabled':''}>Sonraki</button></div></section>`;
 }
@@ -77,7 +142,7 @@ function settingsView() {
 }
 function render() {
   if (!state.token) {root.innerHTML=authView();return;}
-  const contents={overview,transactions:transactionsView,receipts:receiptView,imports:importsView,accounts:accountsView,settings:settingsView};
+  const contents={overview,income:incomeView,transactions:transactionsView,receipts:receiptView,imports:importsView,accounts:accountsView,settings:settingsView};
   root.innerHTML=`<div class="shell"><aside><div class="brand"><img src="./icon.svg" alt=""><span>budgie</span></div><nav aria-label="Ana menü">${Object.entries(pages).map(([key,label])=>`<button data-page="${key}" class="${state.page===key?'active':''}" ${state.page===key?'aria-current="page"':''}>${label}</button>`).join('')}</nav><div class="aside-bottom"><span class="tag">Kişisel finans</span><p>${h(state.email)}</p><button class="small quiet" data-action="logout">Çıkış yap</button></div></aside><main><header><div><p class="eyebrow">Finansal durumun</p><h1>${pages[state.page]}</h1><p class="muted caption">${state.page==='overview'?'Para hareketlerini gör, ayrıntıları kontrol et.':'Kayıtlarını incele ve güncel tut.'}</p></div><span class="tag">İlk pilot · TL hesaplar</span></header>${contents[state.page]()}<footer class="footer">Budgie · Kayıtlarına dayalı finansal takip</footer></main></div>`;
   root.querySelectorAll('[data-width]').forEach(el=>el.style.width=el.dataset.width+'%');
 }
@@ -86,6 +151,27 @@ async function refresh() {
   const tq=new URLSearchParams(query);tq.set('limit','50');tq.set('offset',String(state.offset));if(state.kind)tq.set('kind',state.kind);
   const [accounts,report,transactions,batches]=await Promise.all([api('/accounts'),api('/reports?'+query),api('/transactions?'+tq),api('/imports')]);
   state.accounts=accounts;state.report=report;state.transactions=transactions;state.batches=batches;render();
+}
+async function openIncomePage(month=state.recurringIncome?.payments.month || localToday().slice(0,7)) {
+  const token=state.token;
+  const previousPage=state.page;
+  const income=await api('/recurring-income?'+new URLSearchParams({month}));
+  if(state.token!==token || state.page!==previousPage)return;
+  state.recurringIncome=income;
+  state.page='income';
+  state.offset=0;
+  render();
+}
+async function refreshIncome(income) {
+  if(state.page==='income' && state.recurringIncome===income)await openIncomePage(income.payments.month);
+}
+async function changeIncomePayment(incomeId, transactionId, form) {
+  const income=state.recurringIncome;
+  const path=`/recurring-income/${incomeId}/payments/${income.payments.month}`;
+  await api(path,transactionId ? {method:'PUT',body:{transaction_id:transactionId}} : {method:'DELETE'});
+  if(form?.isConnected)closeModal();
+  await refreshIncome(income);
+  toast(transactionId ? 'Ödeme eşleştirildi.' : 'Bağlantı kaldırıldı. Banka hareketi gelir olarak kaldı.');
 }
 function showTransactionForm() {
   document.querySelector('#detail-content').innerHTML=`<div class="panel-head"><h2>İşlem ekle</h2><button data-action="close">Kapat</button></div><form id="transaction" class="form-grid"><label>Hesap<select name="account" required>${options(state.account)}</select></label><label>Tarih<input type="date" name="date" value="${localToday()}" required></label><label>Tutar (TL)<input name="amount" placeholder="Gider için -250,00" inputmode="decimal" required></label><label>İşlem türü<select name="kind">${kinds('expense')}</select></label><label>Kategori<input name="category" maxlength="80" placeholder="Örn. Market"></label><label>Açıklama<input name="description" maxlength="2000"></label><button class="primary full" type="submit">Kaydet</button></form>`;
@@ -113,6 +199,21 @@ async function handleSubmit(event) {
       if(state.authMode==='register') {await api('/auth/register',{method:'POST',body});state.authMode='login';render();toast('Hesabın oluşturuldu. Giriş yapabilirsin.');}
       else {const result=await api('/auth/login',{method:'POST',body});state.token=result.access_token;state.email=result.email;state.page='overview';try {await refresh();} catch(error){clearSession();render();throw error;}}
     } else if(form.id==='account') {await api('/accounts',{method:'POST',body:{name:data.get('name'),opening_cents:cents(data.get('opening'))}});await refresh();toast('Hesap oluşturuldu.');}
+    else if(form.id==='recurring-income' || form.id==='edit-recurring-income') {
+      const income=state.recurringIncome;
+      const id=form.dataset.id;
+      const source=data.get('source');
+      const monthly_amount_cents=cents(data.get('amount'));
+      if(monthly_amount_cents<=0 || monthly_amount_cents>10**12)throw new Error('0,01 TL ile 10 milyar TL arasında bir tutar girin.');
+      const body={source,monthly_amount_cents};
+      await api(id ? `/recurring-income/${id}` : '/recurring-income',{method:id?'PUT':'POST',body});
+      if(id && form.isConnected)closeModal();
+      if(!id)form.reset();
+      await refreshIncome(income);
+      toast(id ? 'Gelir güncellendi.' : 'Gelir eklendi.');
+    }
+    else if(form.id==='income-period') {await openIncomePage(data.get('month'));}
+    else if(form.id==='match-income-payment') {await changeIncomePayment(form.dataset.id,data.get('transaction'),form);}
     else if(form.id==='filters') {state.account=data.get('account');state.month=data.get('month');state.kind=data.get('kind')||'';state.offset=0;await refresh();}
     else if(form.id==='upload') {const file=data.get('file');if(file.size>8*1024*1024)throw new Error('Dosya en fazla 8 MB olabilir.');const body=new FormData();body.append('file',file);const account=data.get('account');const result=await api(`/imports/${account}/preview`,{method:'POST',body});state.preview={...result,account_id:account};render();}
     else if(form.id==='confirm-import') {const result=await api(`/imports/${state.preview.id}/confirm`,{method:'POST',body:{use_statement_opening:data.get('opening')==='on'}});state.preview=null;await refresh();toast(`${result.added} işlem aktarıldı, ${result.skipped} mevcut kayıt atlandı.`);}
@@ -127,9 +228,29 @@ async function handleClick(event) {
     if(button.dataset.action==='discard-receipt') {discardReceipt();clearReceiptSource();render();}
     else if(button.dataset.action==='receipt-preview') {button.disabled=true;try{await updateReceiptPreview();}finally{button.disabled=false;}}
     else if(button.dataset.action==='find-receipt-match') {button.disabled=true;try{await findReceiptMatch();}finally{button.disabled=false;}}
+    else if(button.dataset.page==='income') {await openIncomePage();}
     else if(button.dataset.page) {state.page=button.dataset.page;state.offset=0;await refresh();}
     else if(button.dataset.auth) {state.authMode=button.dataset.auth;render();}
     else if(button.dataset.detail) await detail(button.dataset.detail);
+    else if(button.dataset.selectPayment) {showPaymentSelection(button.dataset.selectPayment);}
+    else if(button.dataset.matchIncome || button.dataset.unlinkPayment) {
+      button.disabled=true;
+      try {await changeIncomePayment(button.dataset.matchIncome || button.dataset.unlinkPayment,button.dataset.paymentId);}
+      finally {button.disabled=false;}
+    }
+    else if(button.dataset.editIncome) {
+      const item=state.recurringIncome.items.find(entry=>entry.id===button.dataset.editIncome);
+      if(item)showIncomeEdit(item);
+    }
+    else if(button.dataset.deleteIncome && confirm('Bu düzenli gelir kaydı silinsin mi?')) {
+      const income=state.recurringIncome;
+      button.disabled=true;
+      try {
+        await api(`/recurring-income/${button.dataset.deleteIncome}`,{method:'DELETE'});
+        await refreshIncome(income);
+        toast('Gelir silindi.');
+      } finally {button.disabled=false;}
+    }
     else if(button.dataset.undo && confirm('Bu aktarımın tüm işlemleri kaldırılacak. Geri almak istiyor musun?')) {await api('/imports/'+button.dataset.undo,{method:'DELETE'});state.preview=null;await refresh();toast('Aktarım geri alındı.');}
     else if(button.dataset.removeReceipt && confirm('Bu fişi kaldırmak istiyor musun?')) {await api('/receipts/'+button.dataset.removeReceipt,{method:'DELETE'});await refresh();await detail(button.dataset.tx);}
     else if(button.dataset.deleteTx && confirm('Bu manuel işlem silinsin mi?')) {await api('/transactions/'+button.dataset.deleteTx,{method:'DELETE'});closeModal();await refresh();}

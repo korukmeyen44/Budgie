@@ -83,6 +83,10 @@ def initialize():
         CREATE TABLE IF NOT EXISTS users (
           id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL,
           created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS recurring_income (
+          id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          source TEXT NOT NULL, monthly_amount_cents BIGINT NOT NULL CHECK (monthly_amount_cents > 0));
+        CREATE INDEX IF NOT EXISTS recurring_income_owner ON recurring_income(user_id);
         CREATE TABLE IF NOT EXISTS invites (
           hash TEXT PRIMARY KEY, expires INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS sessions (
@@ -108,6 +112,11 @@ def initialize():
           batch_id TEXT REFERENCES batches(id) ON DELETE CASCADE,
           UNIQUE(account_id, fingerprint));
         CREATE INDEX IF NOT EXISTS tx_date ON transactions(account_id, booked_at);
+        CREATE TABLE IF NOT EXISTS recurring_income_payments (
+          income_id TEXT NOT NULL REFERENCES recurring_income(id) ON DELETE CASCADE,
+          month TEXT NOT NULL,
+          transaction_id TEXT NOT NULL UNIQUE REFERENCES transactions(id) ON DELETE CASCADE,
+          PRIMARY KEY (income_id, month));
         CREATE INDEX IF NOT EXISTS accounts_owner ON accounts(user_id);
         CREATE INDEX IF NOT EXISTS previews_owner ON previews(user_id);
         CREATE TABLE IF NOT EXISTS receipts (
@@ -126,10 +135,12 @@ def initialize():
           UNIQUE(user_id,request_key), UNIQUE(user_id,image_hash));
         CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY);
         INSERT INTO schema_migrations(version) VALUES (2) ON CONFLICT DO NOTHING;
-        PRAGMA user_version=2;
+        INSERT INTO schema_migrations(version) VALUES (3) ON CONFLICT DO NOTHING;
+        INSERT INTO schema_migrations(version) VALUES (4) ON CONFLICT DO NOTHING;
+        PRAGMA user_version=4;
         ''')
         if url:
-            tables = ['users','invites','sessions','accounts','batches','previews','transactions','receipts','login_attempts','receipt_captures','schema_migrations']
+            tables = ['users','invites','sessions','accounts','batches','previews','transactions','receipts','login_attempts','receipt_captures','recurring_income','recurring_income_payments','schema_migrations']
             for table in tables:
                 db.execute(f'ALTER TABLE {table} ENABLE ROW LEVEL SECURITY')
             for role in ('anon','authenticated'):
