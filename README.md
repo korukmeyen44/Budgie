@@ -1,3 +1,5 @@
+<img width="200" height="200" alt="budgie-icon" src="https://github.com/user-attachments/assets/590b9627-4fda-4717-ab61-38a97d39d1a3" />
+
 # Budgie
 
 Yakın çevreyle kullanım için Türkçe kişisel finans PWA'sı. Statik ön yüz GitHub Pages'te, FastAPI Render'da, kalıcı veriler Supabase PostgreSQL ve private Storage'da çalışacak şekilde hazırlanmıştır.
