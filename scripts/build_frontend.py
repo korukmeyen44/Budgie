@@ -7,7 +7,7 @@ import shutil
 from urllib.parse import urlparse
 
 ROOT=Path(__file__).resolve().parents[1]
-FILES=['index.html','app.js','receipt-parser.js','receipt-image.js','receipt-ui.js','ocr.js','style.css','icon.svg','icon-192.png','icon-512.png','manifest.webmanifest','sw.js','sample.csv']
+FILES=['index.html','app.js','report-charts.js','receipt-parser.js','receipt-image.js','receipt-ui.js','ocr.js','style.css','icon.svg','icon-192.png','icon-512.png','manifest.webmanifest','sw.js','sample.csv']
 
 
 def main():

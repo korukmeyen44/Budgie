@@ -333,3 +333,75 @@ def test_production_rejects_ephemeral_or_insecure_configuration(monkeypatch):
     errors=production_errors()
     assert any('sslmode' in e for e in errors)
     assert any('ORIGINS' in e for e in errors)
+
+
+def test_deterministic_categorization_and_assistant_analytics(client):
+    from budgie.assistant import categorize
+    assert categorize('MİGROS TİCARET A.Ş.', '', 'expense', -45000) == 'Market'
+    assert categorize('TRENDYOL YEMEK SİPARİŞİ', '', 'expense', -32000) == 'Yeme içme'
+    assert categorize('TRENDYOL.COM ALIŞVERİŞ', '', 'expense', -89000) == 'Online Alışveriş'
+    assert categorize('İGDAŞ DOĞALGAZ FATURASI', '', 'expense', -110000) == 'Faturalar'
+    assert categorize('SHELL PETROL KURŞUNSUZ', '', 'expense', -180000) == 'Ulaşım'
+    assert categorize('NETFLIX.COM ABONELİK', '', 'expense', -22999) == 'Abonelikler'
+    assert categorize('ŞİFA ECZANESİ', '', 'expense', -34000) == 'Sağlık & Bakım'
+    assert categorize('EV KİRASI EKİM', '', 'expense', -1800000) == 'Konut & Kira'
+    assert categorize('', 'Kambiyo Vergisi', 'tax', -1500) == 'Vergi & Harç'
+    assert categorize('', 'FAST Komisyonu', 'fee', -450) == 'Banka & Masraf'
+
+    headers = signup(client)
+    aid = account(client, headers)
+    entries = [
+        ('2026-10-02', 6000000, 'income', '', 'EKİM MAAŞ ÖDEMESİ'),
+        ('2026-10-03', -1800000, 'expense', '', 'EV KİRA ÖDEMESİ'),
+        ('2026-10-05', -250000, 'expense', '', 'MİGROS MARKET ALIŞVERİŞİ'),
+        ('2026-10-06', -120000, 'expense', '', 'İSKİ SU VE İGDAŞ FATURA'),
+        ('2026-10-10', -95000, 'expense', '', 'STARBUCKS KAHVE VE RESTORAN'),
+        ('2026-10-11', -350000, 'expense', '', 'LC WAIKIKI GİYİM MAĞAZASI'),
+        ('2026-10-12', -22000, 'fee', '', 'FAST ÜCRETİ'),
+    ]
+    for dt, amt, kind, cat, desc in entries:
+        res = client.post('/transactions', headers=headers, json={
+            'account_id': aid, 'booked_at': dt, 'amount_cents': amt, 'kind': kind, 'category': cat, 'description': desc
+        })
+        assert res.status_code == 201, res.text
+
+    report = client.get('/reports', headers=headers).json()
+    assistant = report['assistant']
+    assert assistant['profile']['code'] == 'recorded_balance'
+    assert assistant['kpis']['expense_tx_count'] == 6
+    assert assistant['kpis']['top_category']['category'] == 'Konut & Kira'
+    assert assistant['kpis']['essential_share_pct'] > assistant['kpis']['discretionary_share_pct']
+    assert len(assistant['category_details']) == 6
+    assert len(assistant['budget_groups']) >= 3
+    assert len(assistant['continuity_groups']) == 3
+    assert len(assistant['size_tiers']) == 3
+    assert len(assistant['weekdays']) == 7
+    assert len(assistant['daily']) == 6
+    assert len(assistant['merchants']) >= 5
+    assert len(assistant['scenarios']) >= 2
+    assert len(assistant['insights']) >= 2
+
+
+def test_auto_classify_endpoint_updates_unclassified_records(client):
+    headers = signup(client)
+    aid = account(client, headers)
+    csv_data = (
+        'Tarih;Tutar;Açıklama\n'
+        '2026-10-01;45000,00;Maaş ödemesi\n'
+        '2026-10-02;-650,00;Migros market alışverişi\n'
+        '2026-10-03;-420,00;Turkcell fatura ödemesi\n'
+    )
+    prev = upload(client, headers, aid, csv_data).json()
+    client.post('/imports/' + prev['id'] + '/confirm', headers=headers, json={})
+    before = client.get('/reports', headers=headers).json()
+    assert before['unclassified_count'] == 3
+    assert before['assistant']['unclassified_preview']['actionable_count'] == 3
+
+    auto_res = client.post('/transactions/auto-classify', headers=headers, json={'account_id': aid}).json()
+    assert auto_res['classified_count'] == 3
+    after = client.get('/reports', headers=headers).json()
+    assert after['unclassified_count'] == 0
+    assert after['classified_income_cents'] == 4500000
+    assert after['classified_expense_cents'] == 107000
+    cats = {c['category']: c['amount_cents'] for c in after['categories']}
+    assert cats == {'Market': 65000, 'Faturalar': 42000}

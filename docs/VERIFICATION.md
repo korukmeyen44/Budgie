@@ -1,5 +1,7 @@
 # Doğrulama kaydı — 2 Kasım 2026
 
+Son görselleştirme incelemesi: [bulgular, düzeltme nedenleri ve 52 test sonucu](ANALYTICS_REVIEW.md). Aşağıdaki kayıtlar önceki adımların tarihsel doğrulamalarını da içerir.
+
 Kullanıcı hikâyesi: giriş → hesap oluştur → dosya önizle → aktar → raporu incele → sınıflandır → fişi aynı işleme bağla → dışa aktar.
 
 ## Yerelde doğrulananlar

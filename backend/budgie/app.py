@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from .db import connect, initialize
 from .income_matching import link_payment, month_bounds, payment_state, require_income
 from .importer import KINDS, date_value, parse_statement
+from .assistant import categorize, suggest_kind_and_category, build_assistant_report
 from . import storage, ocr
 from .config import production_errors
 
@@ -254,6 +255,7 @@ def create_account(body:AccountInput,current=Depends(user)):
     if not body.name.strip():
         raise HTTPException(422,'Hesap adı boş olamaz.')
     with connect() as db:
+        db.execute('BEGIN IMMEDIATE')
         if db.execute('SELECT COUNT(*) AS n FROM accounts WHERE user_id=?',(current['id'],)).fetchone()['n']>=30:
             raise HTTPException(400,'En fazla 30 hesap oluşturulabilir.')
         account_id=uid()
@@ -370,7 +372,15 @@ def transactions(account_id:str|None=None,month:str|None=None,kind:str|None=None
         total=db.execute('SELECT COUNT(*) AS n FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE '+where,params).fetchone()['n']
         rows=db.execute('''SELECT t.*,a.name AS account_name,(SELECT COUNT(*) FROM receipts r WHERE r.transaction_id=t.id) AS receipt_count
              FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE '''+where+' ORDER BY t.booked_at DESC,t.id LIMIT ? OFFSET ?',[*params,max(1,min(limit,200)),max(0,offset)]).fetchall()
-    return {'total':total,'items':[dict(r) for r in rows]}
+    items=[]
+    for r in rows:
+        item=dict(r)
+        suggestion=suggest_kind_and_category(item['description'],item['bank_type'],item['amount_cents'],item['kind'],item['category'])
+        item['suggested_kind']=suggestion['suggested_kind']
+        item['suggested_category']=suggestion['suggested_category']
+        item['effective_category']=item['category'] or suggestion['suggested_category'] or ''
+        items.append(item)
+    return {'total':total,'items':items}
 
 
 class TransactionInput(BaseModel):
@@ -399,9 +409,48 @@ def add_transaction(body:TransactionInput,current=Depends(user)):
     with connect() as db:
         own_account(db,body.account_id,current['id'])
         transaction_id=uid()
+        cat=body.category.strip() or categorize(body.description,'',body.kind,body.amount_cents)
         db.execute('''INSERT INTO transactions(id,account_id,booked_at,amount_cents,kind,category,description)
-                     VALUES (?,?,?,?,?,?,?)''',(transaction_id,body.account_id,date,body.amount_cents,body.kind,body.category,body.description))
+                     VALUES (?,?,?,?,?,?,?)''',(transaction_id,body.account_id,date,body.amount_cents,body.kind,cat,body.description))
     return {'id':transaction_id}
+
+
+class AutoClassifyInput(BaseModel):
+    account_id:str|None=None
+    month:str|None=None
+    classify_unclassified:bool=True
+    fill_empty_categories:bool=True
+
+
+@app.post('/transactions/auto-classify')
+def auto_classify(body:AutoClassifyInput,current=Depends(user)):
+    clauses,params=['a.user_id=?'],[current['id']]
+    if body.account_id:
+        clauses.append('t.account_id=?');params.append(body.account_id)
+    if body.month:
+        clauses.append('t.booked_at LIKE ?');params.append(body.month+'%')
+    where=' AND '.join(clauses)
+    classified_count=categorized_count=updated_count=0
+    with connect() as db:
+        db.execute('BEGIN IMMEDIATE')
+        rows=db.execute('SELECT t.* FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE '+where,params).fetchall()
+        for r in rows:
+            suggestion=suggest_kind_and_category(r['description'],r['bank_type'],r['amount_cents'],r['kind'],r['category'])
+            new_kind=r['kind']
+            new_cat=(r['category'] or '').strip()
+            if body.classify_unclassified and r['kind']=='unclassified' and suggestion['suggested_kind']!='unclassified':
+                new_kind=suggestion['suggested_kind']
+                classified_count+=1
+            if body.fill_empty_categories and not new_cat:
+                inferred=categorize(r['description'],r['bank_type'],new_kind,r['amount_cents'])
+                if inferred:
+                    new_cat=inferred
+                    categorized_count+=1
+            if new_kind!=r['kind'] or new_cat!=(r['category'] or '').strip():
+                validate_kind(new_kind,r['amount_cents'])
+                db.execute('UPDATE transactions SET kind=?,category=? WHERE id=?',(new_kind,new_cat,r['id']))
+                updated_count+=1
+    return {'classified_count':classified_count,'categorized_count':categorized_count,'updated_count':updated_count}
 
 
 class Classification(BaseModel):
@@ -415,7 +464,8 @@ def update_transaction(transaction_id:str,body:Classification,current=Depends(us
         db.execute('BEGIN IMMEDIATE')
         tx=own_transaction(db,transaction_id,current['id'])
         validate_kind(body.kind,tx['amount_cents'])
-        db.execute('UPDATE transactions SET kind=?,category=? WHERE id=?',(body.kind,body.category.strip(),transaction_id))
+        cat=body.category.strip() or categorize(tx['description'],tx['bank_type'],body.kind,tx['amount_cents'])
+        db.execute('UPDATE transactions SET kind=?,category=? WHERE id=?',(body.kind,cat,transaction_id))
         if body.kind != 'income':
             db.execute('DELETE FROM recurring_income_payments WHERE transaction_id=?', (transaction_id,))
     return {'ok':True}
@@ -434,6 +484,9 @@ def delete_transaction(transaction_id:str,current=Depends(user)):
     return {'ok':True}
 
 
+FIRST_IMPORT_ACCOUNT_NAME = 'Kayıt 1'
+
+
 @app.post('/imports/{account_id}/preview')
 async def preview(account_id:str,file:UploadFile,current=Depends(user)):
     content=await file.read(MAX_UPLOAD+1)
@@ -444,7 +497,21 @@ async def preview(account_id:str,file:UploadFile,current=Depends(user)):
     except Exception as exc:
         message=str(exc) if isinstance(exc,ValueError) else 'Dosya okunamadı. Geçerli CSV veya XLSX yükleyin.'
         raise HTTPException(422,message)
+    first_import = account_id == 'first'
+    if first_import and (parsed['errors'] or parsed['warnings']):
+        return {**parsed,'id':None,'account_id':None,'duplicate_count':0,'new_count':len(parsed['records'])}
     with connect() as db:
+        if first_import:
+            db.execute('BEGIN IMMEDIATE')
+            accounts = db.execute('SELECT id,name FROM accounts WHERE user_id=? LIMIT 2',(current['id'],)).fetchall()
+            if not accounts:
+                account_id = uid()
+                db.execute('INSERT INTO accounts(id,user_id,name,opening_cents) VALUES (?,?,?,0)',
+                           (account_id,current['id'],FIRST_IMPORT_ACCOUNT_NAME))
+            elif len(accounts)==1 and accounts[0]['name']==FIRST_IMPORT_ACCOUNT_NAME:
+                account_id = accounts[0]['id']
+            else:
+                raise HTTPException(409,'Hesapların değişti. Sayfayı yenileyip hedef hesabı seçin.')
         account=own_account(db,account_id,current['id'])
         if account['source_hash'] and parsed['source_hash'] and account['source_hash']!=parsed['source_hash']:
             raise HTTPException(409,'Dosya başka bir banka hesabına ait. Doğru hesabı seçin.')
@@ -454,7 +521,7 @@ async def preview(account_id:str,file:UploadFile,current=Depends(user)):
         preview_id=uid()
         db.execute('INSERT INTO previews(id,user_id,account_id,payload,expires) VALUES (?,?,?,?,?)',
                    (preview_id,current['id'],account_id,json.dumps(parsed,ensure_ascii=False),int(time.time())+1800))
-    return {**parsed,'id':preview_id,'duplicate_count':duplicates,'new_count':len(parsed['records'])-duplicates}
+    return {**parsed,'id':preview_id,'account_id':account_id,'duplicate_count':duplicates,'new_count':len(parsed['records'])-duplicates}
 
 
 class ImportConfirmation(BaseModel):
@@ -492,7 +559,7 @@ def confirm_import(preview_id:str,body:ImportConfirmation,current=Depends(user))
             db.execute('INSERT INTO batches(id,account_id,created_at,added) VALUES (?,?,?,?)',(batch_id,account_id,now(),len(new)))
             for row in new:
                 db.execute('''INSERT INTO transactions(id,account_id,booked_at,amount_cents,kind,category,description,bank_type,bank_id,source_balance_cents,fingerprint,batch_id)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''',(uid(),account_id,row['booked_at'],row['amount_cents'],row['kind'],'',row['description'],row['bank_type'],row['bank_id'],row['source_balance_cents'],row['fingerprint'],batch_id))
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''',(uid(),account_id,row['booked_at'],row['amount_cents'],row['kind'],row.get('category',''),row['description'],row['bank_type'],row['bank_id'],row['source_balance_cents'],row['fingerprint'],batch_id))
             if parsed['source_hash']:
                 db.execute('UPDATE accounts SET source_hash=? WHERE id=?',(parsed['source_hash'],account_id))
         db.execute('DELETE FROM previews WHERE id=?',(preview_id,))
@@ -528,7 +595,11 @@ def reports(account_id:str|None=None,month:str|None=None,current=Depends(user)):
     if month:
         clause+=' AND t.booked_at LIKE ?';params.append(month+'%')
     with connect() as db:
-        rows=db.execute('SELECT t.* FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE '+clause+' ORDER BY t.booked_at,t.id',params).fetchall()
+        rows=db.execute('''SELECT t.*,
+            (SELECT COUNT(*) FROM receipts r WHERE r.transaction_id=t.id) AS receipt_count,
+            (SELECT c.merchant FROM receipt_captures c JOIN receipts r ON r.id=c.receipt_id
+             WHERE r.transaction_id=t.id ORDER BY r.created_at DESC,r.id LIMIT 1) AS receipt_merchant
+            FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE '''+clause+' ORDER BY t.booked_at,t.id',params).fetchall()
     monthly=defaultdict(lambda:{'inflow_cents':0,'outflow_cents':0,'net_cents':0})
     by_kind=defaultdict(lambda:{'count':0,'inflow_cents':0,'outflow_cents':0})
     categories=defaultdict(int)
@@ -543,13 +614,16 @@ def reports(account_id:str|None=None,month:str|None=None,current=Depends(user)):
             total_out-=amount;monthly[key]['outflow_cents']-=amount;by_kind[r['kind']]['outflow_cents']-=amount
         if r['kind']=='income': income+=amount
         if r['kind'] in ('expense','fee','tax','refund'):
-            expense-=amount;categories[r['category'] or 'Kategorisiz']-=amount
+            eff_cat=(r['category'] or '').strip() or categorize(r['description'],r['bank_type'],r['kind'],amount) or 'Kategorisiz'
+            expense-=amount;categories[eff_cat]-=amount
         if r['kind']=='unclassified':unclassified+=1
+    assistant=build_assistant_report(rows,monthly,by_kind,categories,total_in,total_out,income,expense,unclassified)
     return {'count':len(rows),'inflow_cents':total_in,'outflow_cents':total_out,'net_cents':total_in-total_out,
             'classified_income_cents':income,'classified_expense_cents':expense,'unclassified_count':unclassified,
             'monthly':[{'month':k,**v} for k,v in sorted(monthly.items())],
             'kinds':[{'kind':k,**v} for k,v in by_kind.items()],
-            'categories':[{'category':k,'amount_cents':v} for k,v in sorted(categories.items(),key=lambda x:-x[1])]}
+            'categories':[{'category':k,'amount_cents':v} for k,v in sorted(categories.items(),key=lambda x:-x[1])],
+            'assistant':assistant}
 
 
 def prepare_receipt(content):
@@ -647,6 +721,7 @@ async def receipt_expense(file:UploadFile,details:str=Form(...),current=Depends(
             if count>=100:
                 raise HTTPException(400,'Pilot sınırı: kullanıcı başına 100 fiş.')
             transaction_id=body.existing_transaction_id
+            resolved_cat=body.category.strip() or categorize(body.merchant,'','expense',-body.total_cents,body.ocr_text)
             if transaction_id:
                 tx=own_transaction(db,transaction_id,current['id'])
                 gap=abs((datetime.fromisoformat(tx['booked_at']).date()-datetime.fromisoformat(date).date()).days)
@@ -654,11 +729,13 @@ async def receipt_expense(file:UploadFile,details:str=Form(...),current=Depends(
                     raise HTTPException(409,'Seçilen işlem hesap, tutar, tür veya tarih bakımından fişle uyuşmuyor.')
                 if db.execute('SELECT COUNT(*) AS n FROM receipts WHERE transaction_id=?',(transaction_id,)).fetchone()['n']>=5:
                     raise HTTPException(400,'İşlem başına en fazla 5 fiş eklenebilir.')
-                db.execute('UPDATE transactions SET kind=?,category=? WHERE id=?',('expense',body.category.strip(),transaction_id))
+                # An optional blank category must not overwrite an already reviewed one.
+                resolved_cat=body.category.strip() or tx['category'] or resolved_cat
+                db.execute('UPDATE transactions SET kind=?,category=? WHERE id=?',('expense',resolved_cat,transaction_id))
             else:
                 transaction_id=uid()
                 db.execute('''INSERT INTO transactions(id,account_id,booked_at,amount_cents,kind,category,description)
-                  VALUES (?,?,?,?,?,?,?)''',(transaction_id,body.account_id,date,-body.total_cents,'expense',body.category.strip(),body.merchant.strip()))
+                  VALUES (?,?,?,?,?,?,?)''',(transaction_id,body.account_id,date,-body.total_cents,'expense',resolved_cat,body.merchant.strip()))
             receipt_id=uid()
             storage.put(name,content);stored=True
             db.execute('INSERT INTO receipts(id,transaction_id,filename,created_at) VALUES (?,?,?,?)',(receipt_id,transaction_id,name,now()))
@@ -716,7 +793,6 @@ def export(current=Depends(user)):
     with connect() as db:
         data={'version':1,'exported_at':now(),'email':current['email']}
         data['accounts']=[dict(r) for r in db.execute('SELECT id,name,opening_cents,currency FROM accounts WHERE user_id=?',(current['id'],)).fetchall()]
-        data['transactions']=[dict(r) for r in db.execute('SELECT t.* FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE a.user_id=?',(current['id'],)).fetchall()]
         data['recurring_income']=recurring_income_items(db, current['id'])
         data['recurring_income_payments']=[dict(row) for row in db.execute('''SELECT p.income_id,p.month,p.transaction_id
             FROM recurring_income_payments p JOIN recurring_income i ON i.id=p.income_id WHERE i.user_id=?''',

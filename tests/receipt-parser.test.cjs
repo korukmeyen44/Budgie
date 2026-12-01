@@ -18,3 +18,14 @@ test('Next-line total and foreign currency warning',()=>{
 test('Date and cents parsing with dots',()=>{
  const r=parse('KAFE\n02/11/2026\nTOPLAM 125.50');assert.equal(r.total_cents,12550);assert.equal(r.category,'Yeme içme');
 });
+test('Deterministic categorization covers diverse sectors and body clues',()=>{
+ const {categorize}=require('../frontend/receipt-parser.js');
+ assert.equal(categorize('SIFA ECZANESI'),'Sağlık & Bakım');
+ assert.equal(categorize('OPET AKARYAKIT ISTASYONU'),'Ulaşım');
+ assert.equal(categorize('IGDAS DOGALGAZ FATURA'),'Faturalar');
+ assert.equal(categorize('TEKNOSA IC VE DIS TICARET'),'Teknoloji & Ev');
+ assert.equal(categorize('LC WAIKIKI MAGAZACILIK'),'Alışveriş & Giyim');
+ assert.equal(categorize('NETFLIX.COM'),'Abonelikler');
+ assert.equal(categorize('YILDIZ TICARET A.S.','POMPA NO: 3\nKURSUNSUZ 95\nTOPLAM 1200,00'),'Ulaşım');
+ assert.equal(categorize('ABC GIDA LTD.','MASA NO: 4\n2 LATTE\nADISYON TOPLAM 240,00'),'Yeme içme');
+});

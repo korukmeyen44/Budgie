@@ -11,6 +11,7 @@ Yakın çevreyle kullanım için Türkçe kişisel finans PWA'sı. Statik ön y�
 - VakıfBank hesap hareketleri `.xlsx` ve ortak şablonda `.csv` aktarımı.
 - Kaydetmeden önizleme; hatalı satırlarda aktarımı durdurma; tekrar yüklemede kayıt kontrolü; aktarımı geri alma.
 - Nakit giriş/çıkış raporu, aylık net değişim, tür dağılımı ve sınıflandırılmış gelir/gider.
+- Brüt gider/iade/net mutabakatı, kategori ve zaman grafikleri, fiş kapsamı ve seçili döneme ait varsayımsal azaltım senaryoları. Hesaplama sınırları ve testler: [görselleştirme incelemesi](docs/ANALYTICS_REVIEW.md).
 - Mevcut işleme fiş görseli bağlama, görüntüleme ve silme. Fiş ikinci bir gider oluşturmaz.
 - Kullanıcı verisi ve fişlerini ZIP dışa aktarma; parola doğrulamalı hesap silme.
 - Mobil arayüz, PWA manifesti; yalnızca herkese açık uygulama dosyalarını önbelleğe alan service worker.

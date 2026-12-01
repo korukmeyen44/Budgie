@@ -10,6 +10,8 @@ from collections import Counter
 from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
+from .assistant import categorize
+
 MAX_ROWS = 10000
 KINDS = {'income', 'expense', 'refund', 'transfer', 'investment', 'card_payment', 'cash', 'fee', 'tax', 'unclassified'}
 
@@ -52,17 +54,17 @@ def date_value(value):
 
 def classify(bank_type):
     text = normalize(bank_type)
-    if 'kredi kart' in text:
+    if 'kart borc' in text or ('kredi kart' in text and 'odem' in text):
         return 'card_payment'
-    if any(x in text for x in ('masraf', 'komisyon')):
+    if any(x in text for x in ('masraf', 'komisyon', 'isletim ucret', 'eft ucret', 'fast ucret', 'havale ucret')):
         return 'fee'
-    if 'vergi' in text:
+    if any(x in text for x in ('vergi', 'bsmv', 'kkdf', 'kambiyo', 'stopaj', 'damga')):
         return 'tax'
-    if any(x in text for x in ('yatirim', 'altin', 'gumus', 'tahvil', 'halka arz', 'doviz')):
+    if any(x in text for x in ('yatirim', 'altin', 'gumus', 'tahvil', 'halka arz', 'doviz', 'fon ', 'hisse', 'bes ')):
         return 'investment'
-    if 'virman' in text:
+    if 'virman' in text or 'hesaplar arasi' in text:
         return 'transfer'
-    if 'atm' in text:
+    if 'atm' in text or 'para cekme' in text or 'para yatirma' in text:
         return 'cash'
     return 'unclassified'
 
@@ -151,10 +153,14 @@ def parse_statement(content: bytes, filename: str):
             key = json.dumps([booked_at, amount, balance, bank_id, bank_type, description], ensure_ascii=False)
             seen[key] += 1
             fingerprint = hashlib.sha256(f'{key}|{seen[key]}'.encode()).hexdigest()
+            kind = classify(bank_type)
+            if amount > 0 and kind in ('fee','tax','card_payment'):
+                kind = 'unclassified'
+            category = categorize(description, bank_type, kind, amount)
             records.append(dict(row=rownum, booked_at=booked_at, amount_cents=amount,
                                 source_balance_cents=balance, bank_type=bank_type,
-                                bank_id=bank_id, description=description, kind=classify(bank_type),
-                                category='', fingerprint=fingerprint))
+                                bank_id=bank_id, description=description, kind=kind,
+                                category=category, fingerprint=fingerprint))
         except ValueError as exc:
             errors.append({'row': rownum, 'message': str(exc)})
     records.sort(key=lambda r: (r['booked_at'], r['row']))

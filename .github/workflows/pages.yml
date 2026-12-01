@@ -39,6 +39,7 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql+psycopg://postgres:test-only-password@localhost:5432/budgie_test
       - run: node --check frontend/app.js
+      - run: node --check frontend/report-charts.js
       - run: node --check frontend/sw.js
       - run: npm ci --ignore-scripts
       - run: npm test
