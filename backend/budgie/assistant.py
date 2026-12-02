@@ -5,6 +5,17 @@ import re
 import unicodedata
 
 
+UNCATEGORIZED = 'Kategorisiz'
+PERSONAL_DEBT_CATEGORY = 'Bireysel Borç Ödemesi'
+FAST_MARKER = re.compile(r'\bfast\b(?!\s+food\b)')
+FAST_FEE = re.compile(
+    r'\bfast(?:\s+anlik odeme)?[\s/-]+(?:islem\s+)?(?:ucreti?|komisyonu?|masrafi?)\b(?!\s+pay\w*)'
+)
+PERSONAL_DEBT = re.compile(
+    r'\b(?:borc(?:u|um|umu)?\s+(?:odeme\w*|iade\w*|kapatma\w*)|(?:bireysel|kisisel|sahsi)\s+borc\w*)\b'
+)
+
+
 def lira(cents):
     return f'{cents / 100:,.2f}'.translate(str.maketrans({",": ".", ".": ","}))
 
@@ -116,7 +127,14 @@ CATEGORY_META = {
         'continuity_label': 'Değişken Günlük',
         'color': '#9c6644',
     },
-    'Kategorisiz': {
+    PERSONAL_DEBT_CATEGORY: {
+        'budget_group': 'financial',
+        'budget_group_label': 'Finansal & Yasal',
+        'continuity': 'variable_routine',
+        'continuity_label': 'Değişken Günlük',
+        'color': '#775c70',
+    },
+    UNCATEGORIZED: {
         'budget_group': 'unassigned',
         'budget_group_label': 'Diğer / Belirsiz',
         'continuity': 'variable_routine',
@@ -145,10 +163,10 @@ EXPENSE_CATEGORY_RULES = [
         r'restoran', r'restaurant', r'lokanta', r'\bkafe\b', r'\bcafe\b', r'kahve', r'kebap', r'pide',
         r'lahmacun', r'burger', r'pizza', r'doner', r'kofte', r'sushi', r'meyhane', r'bistro', r'bufe',
         r'pastane', r'baklava', r'tatli', r'dondurma', r'simit', r'kantin', r'yemekhane', r'adisyon',
-        r'yeme\s*icme',
+        r'yeme\s*icme', r'\byemek(?:ler|leri|te|ten|lik)?\b', r'\byemegi(?:n|nin)?\b',
     )),
     ('Konut & Kira', (
-        r'ev\s*kira', r'konut\s*kira', r'isyeri\s*kira', r'\bkira\b', r'depozito', r'\bdask\b',
+        r'ev\s*kira', r'konut\s*kira', r'isyeri\s*kira', r'\bkira(?:si|nin|yi|ya|m|mi|miz|mizi)?\b', r'depozito', r'\bdask\b',
         r'konut\s*sigorta', r'emlak', r'tapu', r'tadilat', r'tamirat', r'tesisat', r'cilingir',
         r'nakliyat', r'boya\s*badana',
     )),
@@ -267,9 +285,42 @@ WEEKDAY_NAMES = [
 ]
 
 
+def expense_category(text: str) -> str:
+    for category, patterns in EXPENSE_CATEGORY_RULES:
+        if any(re.search(pattern, text) for pattern in patterns):
+            return category
+    return 'Market' if re.search(r'\bgida\b', text) else ''
+
+
+def outgoing_fast_classification(description: str, bank_type: str) -> tuple[str, str] | None:
+    memo = normalize_text(description)
+    bank = normalize_text(bank_type)
+    text = f'{bank} {memo}'
+    if not FAST_MARKER.search(text):
+        return None
+    if FAST_FEE.search(bank) or FAST_FEE.search(memo):
+        return 'fee', 'Banka & Masraf'
+    if re.search(r'\b(?:virman|kendi hesab\w*|hesaplar arasi)\b', text):
+        return 'transfer', ''
+    if re.search(r'\b(?:kart borc\w*|kredi karti odeme\w*|ekstre odeme\w*)\b', text):
+        return 'card_payment', ''
+
+    category = expense_category(memo)
+    if category and category != 'Banka & Masraf':
+        return 'expense', category
+    if PERSONAL_DEBT.search(memo) or re.fullmatch(r'borc(?:um)?', memo):
+        return 'expense', PERSONAL_DEBT_CATEGORY
+    return 'expense', UNCATEGORIZED
+
+
 def categorize(description: str = '', bank_type: str = '', kind: str = 'unclassified',
                amount_cents: int = 0, ocr_text: str = '') -> str:
     """Deterministically infer a category from transaction signals."""
+    if amount_cents < 0 and kind in ('expense', 'unclassified'):
+        fast = outgoing_fast_classification(description, bank_type)
+        if fast is not None:
+            return fast[1] if kind == 'unclassified' or fast[0] == 'expense' else ''
+
     combined = normalize_text(f'{description} {bank_type} {ocr_text}')
     if kind == 'income' or (kind == 'unclassified' and amount_cents > 0 and not any(k in combined for k in ('iade', 'iptal', 'geri odeme'))):
         for category, patterns in INCOME_CATEGORY_RULES:
@@ -278,15 +329,15 @@ def categorize(description: str = '', bank_type: str = '', kind: str = 'unclassi
         if kind == 'income':
             return 'Diğer Gelir'
     if kind in ('expense', 'refund', 'fee', 'tax', 'unclassified'):
-        for category, patterns in EXPENSE_CATEGORY_RULES:
-            if any(re.search(p, combined) for p in patterns):
-                return category
-        if re.search(r'\bgida\b', combined):
-            return 'Market'
+        category = expense_category(combined)
+        if category:
+            return category
         if kind == 'tax':
             return 'Vergi & Harç'
         if kind == 'fee':
             return 'Banka & Masraf'
+    if kind == 'unclassified' and FAST_MARKER.search(combined):
+        return UNCATEGORIZED
     return ''
 
 
@@ -297,12 +348,18 @@ def suggest_kind_and_category(description: str = '', bank_type: str = '',
     text = normalize_text(f'{bank_type} {description}')
     kind = current_kind
     reason = 'Mevcut sınıflandırma korundu.'
+    fast = outgoing_fast_classification(description, bank_type) if kind == 'unclassified' and amount_cents < 0 else None
 
-    if kind == 'unclassified':
+    if fast is not None:
+        kind, inferred_category = fast
+        reason = 'Giden FAST açıklamasına göre sınıflandırıldı.'
+        if inferred_category == UNCATEGORIZED:
+            reason = 'Giden FAST açıklaması kategori belirlemek için yetersiz.'
+    elif kind == 'unclassified':
         if any(x in text for x in ('virman', 'kendi hesab', 'hesaplar arasi')):
             kind = 'transfer'
             reason = 'Hesaplar arası transfer kalıbı tespit edildi.'
-        elif any(x in text for x in ('eft', 'fast', 'havale')) and not any(x in text for x in ('masraf', 'komisyon', 'ucret')):
+        elif FAST_MARKER.search(text) or (any(x in text for x in ('eft', 'havale')) and not any(x in text for x in ('masraf', 'komisyon', 'ucret'))):
             # A recipient or payment memo alone cannot establish transfer purpose.
             reason = 'Transferin amacı kullanıcı tarafından doğrulanmalı.'
         elif amount_cents < 0 and any(x in text for x in ('kart borc', 'ekstre odeme', 'kredi karti odeme', 'kredi kart borc')):
@@ -343,13 +400,14 @@ def suggest_kind_and_category(description: str = '', bank_type: str = '',
 
     category = (current_category or '').strip()
     if not category:
-        category = categorize(description, bank_type, kind, amount_cents)
+        category = fast[1] if fast is not None else categorize(description, bank_type, kind, amount_cents)
 
     return {
         'suggested_kind': kind,
         'suggested_category': category,
         'reason': reason,
-        'is_actionable': (current_kind == 'unclassified' and kind != 'unclassified') or (not current_category and bool(category)),
+        'is_actionable': (current_kind == 'unclassified' and kind != 'unclassified') or (not current_category and category not in ('', UNCATEGORIZED)),
+        'fast_without_category': fast == ('expense', UNCATEGORIZED) and category == UNCATEGORIZED,
     }
 
 
@@ -394,7 +452,7 @@ def build_assistant_report(rows: list, monthly: dict, by_kind: dict, categories:
                       'amount_cents': 0, 'count': 0, 'is_weekend': i >= 5} for i in range(7)]
     daily_stats = defaultdict(lambda: {'amount_cents': 0, 'count': 0, 'categories': defaultdict(int)})
     unclassified_candidates = {'expense_cents': 0, 'income_cents': 0, 'other_cents': 0,
-                               'actionable_count': 0, 'categories': defaultdict(int)}
+                               'actionable_count': 0, 'fast_without_category_count': 0, 'categories': defaultdict(int)}
 
     for r in rows:
         amount = r['amount_cents']
@@ -408,6 +466,8 @@ def build_assistant_report(rows: list, monthly: dict, by_kind: dict, categories:
             suggestion = suggest_kind_and_category(desc, btype, amount, kind, r['category'])
             if suggestion['is_actionable']:
                 unclassified_candidates['actionable_count'] += 1
+            if suggestion['fast_without_category']:
+                unclassified_candidates['fast_without_category_count'] += 1
             skind = suggestion['suggested_kind']
             scat = suggestion['suggested_category'] or 'Belirsiz'
             if skind in ('expense', 'fee', 'tax') and amount < 0:
@@ -747,6 +807,7 @@ def build_assistant_report(rows: list, monthly: dict, by_kind: dict, categories:
     unclassified_preview = {
         'count': unclassified,
         'actionable_count': unclassified_candidates['actionable_count'],
+        'fast_without_category_count': unclassified_candidates['fast_without_category_count'],
         'likely_expense_cents': unclassified_candidates['expense_cents'],
         'likely_income_cents': unclassified_candidates['income_cents'],
         'other_cents': unclassified_candidates['other_cents'],

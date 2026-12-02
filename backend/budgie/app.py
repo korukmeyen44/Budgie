@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from .db import connect, initialize
 from .income_matching import link_payment, month_bounds, payment_state, require_income
 from .importer import KINDS, date_value, parse_statement
-from .assistant import categorize, suggest_kind_and_category, build_assistant_report
+from .assistant import UNCATEGORIZED, categorize, suggest_kind_and_category, build_assistant_report
 from . import storage, ocr
 from .config import production_errors
 
@@ -420,6 +420,7 @@ class AutoClassifyInput(BaseModel):
     month:str|None=None
     classify_unclassified:bool=True
     fill_empty_categories:bool=True
+    only_unclassified:bool=False
 
 
 @app.post('/transactions/auto-classify')
@@ -429,6 +430,8 @@ def auto_classify(body:AutoClassifyInput,current=Depends(user)):
         clauses.append('t.account_id=?');params.append(body.account_id)
     if body.month:
         clauses.append('t.booked_at LIKE ?');params.append(body.month+'%')
+    if body.only_unclassified:
+        clauses.append("t.kind='unclassified'")
     where=' AND '.join(clauses)
     classified_count=categorized_count=updated_count=0
     with connect() as db:
@@ -443,7 +446,7 @@ def auto_classify(body:AutoClassifyInput,current=Depends(user)):
                 classified_count+=1
             if body.fill_empty_categories and not new_cat:
                 inferred=categorize(r['description'],r['bank_type'],new_kind,r['amount_cents'])
-                if inferred:
+                if inferred and (inferred != UNCATEGORIZED or new_kind != 'unclassified'):
                     new_cat=inferred
                     categorized_count+=1
             if new_kind!=r['kind'] or new_cat!=(r['category'] or '').strip():
@@ -563,7 +566,8 @@ def confirm_import(preview_id:str,body:ImportConfirmation,current=Depends(user))
             if parsed['source_hash']:
                 db.execute('UPDATE accounts SET source_hash=? WHERE id=?',(parsed['source_hash'],account_id))
         db.execute('DELETE FROM previews WHERE id=?',(preview_id,))
-    return {'added':len(new),'skipped':len(parsed['records'])-len(new),'batch_id':batch_id}
+    fast_review_count = sum(row['kind'] == 'unclassified' and row.get('category') == UNCATEGORIZED for row in new)
+    return {'added':len(new),'skipped':len(parsed['records'])-len(new),'batch_id':batch_id,'fast_review_count':fast_review_count}
 
 
 @app.get('/imports')

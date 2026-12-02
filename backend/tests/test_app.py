@@ -405,3 +405,61 @@ def test_auto_classify_endpoint_updates_unclassified_records(client):
     assert after['classified_expense_cents'] == 107000
     cats = {c['category']: c['amount_cents'] for c in after['categories']}
     assert cats == {'Market': 65000, 'Faturalar': 42000}
+
+
+def test_fast_import_classification_and_review(client):
+    headers = signup(client)
+    aid = account(client, headers)
+    bank_type = 'Giden FAST Anlık Ödeme'
+    csv_data = (
+        'Tarih;Tutar;İşlem;Açıklama\n'
+        f'2026-10-01;-5000;{bank_type};Ekim kirası payım\n'
+        f'2026-10-02;-250;{bank_type};Yemeğin ücreti\n'
+        '2026-10-03;-300;;FAST - Kişisel borç ödemesi\n'
+        f'2026-10-04;-100;{bank_type};Masraf payı\n'
+        f'2026-10-05;-200;{bank_type};\n'
+        f'2026-10-06;-50;{bank_type};Kendi hesabıma\n'
+        '2026-10-07;-5;FAST işlem ücreti;\n'
+        '2026-10-08;700;Gelen FAST Anlık Ödeme;\n'
+    )
+    preview = upload(client, headers, aid, csv_data).json()
+    assert [(r['kind'], r['category']) for r in preview['records']] == [
+        ('expense', 'Konut & Kira'), ('expense', 'Yeme içme'), ('expense', 'Bireysel Borç Ödemesi'),
+        ('unclassified', 'Kategorisiz'), ('unclassified', 'Kategorisiz'), ('transfer', ''),
+        ('fee', 'Banka & Masraf'), ('unclassified', 'Kategorisiz'),
+    ]
+    result = client.post(f'/imports/{preview["id"]}/confirm', headers=headers, json={}).json()
+    assert (result['added'], result['fast_review_count']) == (8, 3)
+    pending = client.get('/transactions?kind=unclassified', headers=headers).json()['items']
+    manual = next(tx for tx in pending if tx['description'] == 'Masraf payı')
+    saved = client.patch(f'/transactions/{manual["id"]}', headers=headers,
+                         json={'kind': 'expense', 'category': 'Market'})
+    assert saved.status_code == 200
+    report = client.get('/reports', headers=headers).json()
+    assert report['classified_expense_cents'] == 565500
+    assert report['assistant']['unclassified_preview']['fast_without_category_count'] == 1
+
+    bulk = {'account_id': aid, 'month': '2026-10', 'only_unclassified': True}
+    applied = client.post('/transactions/auto-classify', headers=headers, json=bulk).json()
+    assert applied == {'classified_count': 1, 'categorized_count': 0, 'updated_count': 1}
+    assert client.post('/transactions/auto-classify', headers=headers, json=bulk).json()['updated_count'] == 0
+    items = {tx['booked_at'][:10]: tx for tx in client.get('/transactions', headers=headers).json()['items']}
+    assert (items['2026-10-05']['kind'], items['2026-10-05']['category']) == ('expense', 'Kategorisiz')
+    assert (items['2026-10-08']['kind'], items['2026-10-08']['category']) == ('unclassified', 'Kategorisiz')
+    assert items['2026-10-04']['category'] == 'Market'
+    after = client.get('/reports', headers=headers).json()
+    assert (after['classified_expense_cents'], after['classified_income_cents']) == (585500, 0)
+
+
+def test_fast_auto_fill_applies_to_existing_unclassified_rows(client):
+    headers = signup(client)
+    aid = account(client, headers)
+    with connect() as db:
+        for tx_id, memo in [('old-rent', 'Kira payı'), ('old-unknown', 'Ödeme')]:
+            db.execute('''INSERT INTO transactions(id,account_id,booked_at,amount_cents,kind,description,bank_type)
+                VALUES (?,?,'2026-10-01T00:00:00',-50000,'unclassified',?,'Giden FAST Anlık Ödeme')''', (tx_id, aid, memo))
+
+    applied = client.post('/transactions/auto-classify', headers=headers, json={}).json()
+    assert applied == {'classified_count': 2, 'categorized_count': 2, 'updated_count': 2}
+    items = {tx['id']: (tx['kind'], tx['category']) for tx in client.get('/transactions', headers=headers).json()['items']}
+    assert items == {'old-rent': ('expense', 'Konut & Kira'), 'old-unknown': ('expense', 'Kategorisiz')}

@@ -13,7 +13,7 @@ Set-Location backend
 ..\.venv\Scripts\python.exe -m uvicorn budgie.app:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-İlk hazırlamada resmi Paddle modelleri indirilir, sonraki açılışlarda önbellekten kullanılır. `PADDLE_PDX_CACHE_HOME` ile yazılabilir model dizini seçilebilir. Varsayılan model kaynağı BOS'tur. Normal API testleri model indirmez; gerçek motor testi ayrıca çalıştırılır.
+İlk hazırlamada resmi Paddle modelleri indirilir, sonraki açılışlarda önbellekten kullanılır. Windows'ta varsayılan model önbelleği depo kökündeki `.local/paddle-models` dizinidir. `PADDLE_PDX_CACHE_HOME` ile başka bir yazılabilir dizin seçilebilir. Varsayılan model kaynağı BOS'tur. Normal API testleri model indirmez; gerçek motor testi ayrıca çalıştırılır.
 
 ## Kullanım
 

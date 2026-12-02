@@ -18,6 +18,7 @@ const assistantTopics = {
   savings: 'Dönem Senaryoları'
 };
 const DEFAULT_CATEGORIES = ['Market','Yeme içme','Ulaşım','Faturalar','Konut & Kira','Sağlık & Bakım','Alışveriş & Giyim','Teknoloji & Ev','Online Alışveriş','Abonelikler','Eğitim & Kültür','Tatil & Konaklama','Vergi & Harç','Banka & Masraf'];
+const UNCATEGORIZED = 'Kategorisiz';
 const money = value => new Intl.NumberFormat('tr-TR',{style:'currency',currency:'TRY'}).format(Number(value||0)/100);
 const h = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const day = value => value ? String(value).slice(0,10).split('-').reverse().join('.') : '—';
@@ -64,7 +65,7 @@ function closeModal() {modal.close();state.receiptUrls.forEach(URL.revokeObjectU
 function options(selected='',all=false) {return (all?'<option value="">Tüm hesaplar</option>':'<option value="">Hesap seçin</option>')+state.accounts.map(a=>`<option value="${h(a.id)}" ${a.id===selected?'selected':''}>${h(a.name)}</option>`).join('');}
 function kinds(selected='unclassified') {return Object.entries(names).map(([key,label])=>`<option value="${key}" ${key===selected?'selected':''}>${label}</option>`).join('');}
 function categoryDatalist(id='tx-categories') {
-  const list = window.BudgieReceipt?.CATEGORIES || DEFAULT_CATEGORIES;
+  const list = [...(window.BudgieReceipt?.CATEGORIES || DEFAULT_CATEGORIES), 'Bireysel Borç Ödemesi', UNCATEGORIZED];
   return `<datalist id="${h(id)}">${list.map(c=>`<option value="${h(c)}"></option>`).join('')}</datalist>`;
 }
 function filters(withKind=false) {return `<form id="filters" class="filters"><label>Hesap<select name="account">${options(state.account,true)}</select></label><label>Dönem<input type="month" name="month" value="${h(state.month)}"></label>${withKind?`<label>İşlem türü<select name="kind"><option value="">Tümü</option>${kinds(state.kind)}</select></label>`:''}<button type="submit">Uygula</button><button type="button" data-action="reset-filters" class="quiet">Temizle</button></form>`;}
@@ -72,8 +73,9 @@ function transactionTable(items) {
   if (!items.length) return '<div class="empty"><h2>Henüz işlem yok</h2><p>Hesap oluşturup banka dosyanı aktarabilir veya elle işlem ekleyebilirsin.</p><button data-page="imports">Dosya aktar</button></div>';
   return `<div class="table-wrap"><table><thead><tr><th>Tarih</th><th>İşlem / açıklama</th><th>Tür & Kategori</th><th class="num">Tutar</th><th></th></tr></thead><tbody>${items.map(t=>{
     const catLabel = t.category || t.effective_category || '';
-    const isSuggested = !t.category && t.effective_category;
-    return `<tr><td>${day(t.booked_at)}<p class="caption muted">${h(t.account_name)}</p></td><td class="description">${h(t.bank_type || t.category || names[t.kind])}<p>${h(t.description.length>90?t.description.slice(0,90)+'…':t.description)}</p>${t.receipt_count?`<span class="caption">${t.receipt_count} fiş</span>`:''}</td><td><span class="kind ${h(t.kind)}">${h(names[t.kind])}</span>${catLabel?`<span class="cat-badge ${isSuggested?'suggested':''}">${isSuggested?'Öneri: ':''}${h(catLabel)}</span>`:''}</td><td class="num ${t.amount_cents>=0?'positive':'negative'}">${t.amount_cents>0?'+':''}${money(t.amount_cents)}</td><td><button class="small" data-detail="${h(t.id)}">Detay</button></td></tr>`;
+    const isSuggested = !t.category && catLabel && catLabel !== UNCATEGORIZED;
+    const needsReview = t.kind === 'unclassified' && catLabel === UNCATEGORIZED;
+    return `<tr><td>${day(t.booked_at)}<p class="caption muted">${h(t.account_name)}</p></td><td class="description">${h(t.bank_type || t.category || names[t.kind])}<p>${h(t.description.length>90?t.description.slice(0,90)+'…':t.description)}</p>${t.receipt_count?`<span class="caption">${t.receipt_count} fiş</span>`:''}</td><td><span class="kind ${h(t.kind)}">${h(names[t.kind])}</span>${catLabel?`<span class="cat-badge ${isSuggested?'suggested':''}">${isSuggested?'Öneri: ':''}${h(catLabel)}</span>`:''}</td><td class="num ${t.amount_cents>=0?'positive':'negative'}">${t.amount_cents>0?'+':''}${money(t.amount_cents)}</td><td><button class="small" data-detail="${h(t.id)}">${needsReview?'İncele':'Detay'}</button></td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
 function authView() {
@@ -111,13 +113,29 @@ function savingsAndInsightsPanel(a) {
   return `<div class="grid-two"><section class="panel"><h2>Seçili dönem için azaltım senaryoları</h2><p class="caption muted">Varsayımsal oranlar seçili kayıtların brüt giderlerine uygulanır; iadeler bu senaryolardan düşülmez. Senaryolar birbiriyle örtüşebilir; toplanmaz. Aylık veya yıllık kazanç tahmini değildir.</p>${scenarios.length?`<div class="stack">${scenarios.map(s=>`<div class="scenario-card"><strong>${h(s.title)}</strong><p class="caption muted">${h(s.description)}</p><div class="scenario-metrics"><span class="caption muted">Seçili kayıtlarda varsayımsal fark</span><div class="value small-val">${money(s.period_saving_cents)}</div></div></div>`).join('')}</div>`:'<p class="empty">Senaryo için gider kaydı bekleniyor.</p>'}</section><section class="panel"><h2>Brüt gider ve iade mutabakatı</h2><div class="row"><span>Brüt gider</span><strong>${money(k.gross_expense_cents)}</strong></div><div class="row section-gap"><span>İadeler</span><strong>−${money(k.refund_cents)}</strong></div><div class="row section-gap"><span>Net gider</span><strong>${money(k.net_expense_cents)}</strong></div><p class="caption muted section-gap">Net gider = brüt gider − iadeler. İade başka bir dönemin harcamasına ait olabilir. Kişisel bütçe hedefleri tanımlanmadığı için kategori tavanı değerlendirilmez.</p></section></div>${insights.length?`<section class="panel"><h2>Finans asistanı bulguları</h2><div class="insights-grid">${insights.map(ins=>`<article class="insight-card ${h(ins.type)}"><h3>${h(ins.title)}</h3><p class="caption">${h(ins.detail)}</p></article>`).join('')}</div></section>`:''}`;
 }
 
+function classificationNotice(report) {
+  if (!report?.unclassified_count) return '';
+  const preview = report.assistant?.unclassified_preview;
+  const actionable = preview?.actionable_count || 0;
+  const fastCount = preview?.fast_without_category_count || 0;
+  const categories = (preview?.categories || []).filter(c=>c.category !== UNCATEGORIZED).slice(0,3);
+  return `<div class="notice assistant-notice"><div class="row wrap-row"><div>
+    <strong>${report.unclassified_count} hareket sınıflandırılmayı bekliyor.</strong>
+    ${fastCount ? `Açıklaması yetersiz ${fastCount} giden FAST işlemi otomatik doldurulduğunda Kategorisiz gider olarak kaydedilir.` : ''}
+    ${categories.length ? `<p class="caption">Kategori önerileri · ${categories.map(c=>`${h(c.category)} ${money(c.amount_cents)}`).join(' · ')}</p>` : ''}
+    ${actionable ? '' : '<p class="caption">Otomatik öneri kalmadı. Kalan hareketleri tek tek inceleyebilirsin.</p>'}
+  </div><div class="toolbar">
+    <button class="small" data-action="unclassified">İncele</button>
+    ${actionable ? `<button class="primary small" data-action="auto-classify">Otomatik doldur (${actionable})</button>` : ''}
+  </div></div></div>`;
+}
+
 function overview() {
   const r = state.report;
   if (!r) return '<div class="empty">Yükleniyor…</div>';
   const a = r.assistant || {};
   const profile = a.profile || {title:'Finansal Durum Özeti',summary:'Harcama ve nakit hareketlerin analiz ediliyor.',severity:'neutral',classification_pct:null};
   const kpis = a.kpis || {};
-  const uncPreview = a.unclassified_preview || {count: r.unclassified_count, actionable_count: 0, categories: []};
   const topic = state.assistantTopic || 'all';
 
   return `${filters()}
@@ -126,7 +144,7 @@ function overview() {
     <article class="card"><div class="label">Hesaptan çıkış</div><div class="value">${money(r.outflow_cents)}</div><p>Yatırım ve kart ödemeleri dahil</p></article>
     <article class="card"><div class="label">Net nakit hareketi</div><div class="value ${r.net_cents>=0?'positive':'negative'}">${money(r.net_cents)}</div><p>Seçili dönemde giriş − çıkış</p></article>
   </div>
-  ${r.unclassified_count ? `<div class="notice assistant-notice"><div class="row wrap-row"><div><strong>${r.unclassified_count} hareket sınıflandırılmayı bekliyor.</strong> Gelir/gider raporu yalnızca sınıflandırılmış kayıtları içerir.${uncPreview.actionable_count ? ` Asistan <strong>${uncPreview.actionable_count} kayıt</strong> için tür/kategori önerisi hazırladı (${uncPreview.categories.slice(0,3).map(c=>`${h(c.category)}: ${money(c.amount_cents)}`).join(', ')}).` : ''}</div><div class="toolbar">${uncPreview.actionable_count ? `<button class="primary small" data-action="auto-classify">Önerileri uygula (${uncPreview.actionable_count})</button>` : ''}<button class="small" data-action="unclassified">İncele</button></div></div></div>` : ''}
+  ${classificationNotice(r)}
   <section class="panel assistant-hero">
     <div class="assistant-hero-main">
       ${svgCoverageGauge(a.coverage?.classification_pct)}
@@ -224,9 +242,9 @@ function showIncomeEdit(item) {
 function transactionsView() {
   const r = state.report;
   const topCats = (r?.assistant?.category_details || []).filter(c => c.gross_cents > 0).slice(0, 4);
-  const actionable = r?.assistant?.unclassified_preview?.actionable_count || 0;
   return `${filters(true)}
-  ${r ? `<section class="panel compact-summary"><div class="row wrap-row"><div><strong>Dönem Harcama Özeti: ${money(r.classified_expense_cents)}</strong><p class="caption muted">${topCats.length ? topCats.map(c => `${h(c.category)}: ${money(c.amount_cents)} (%${h(c.share_pct)})`).join(' · ') : 'Henüz sınıflandırılmış gider kategorisi yok.'}</p></div><div class="toolbar">${actionable ? `<button class="small" data-action="auto-classify">Otomatik sınıflandır (${actionable})</button>` : ''}<button class="small primary" data-page="overview">Grafiklerle analiz et</button></div></div></section>` : ''}
+  ${classificationNotice(r)}
+  ${r ? `<section class="panel compact-summary"><div class="row wrap-row"><div><strong>Dönem Harcama Özeti: ${money(r.classified_expense_cents)}</strong><p class="caption muted">${topCats.length ? topCats.map(c => `${h(c.category)}: ${money(c.amount_cents)} (%${h(c.share_pct)})`).join(' · ') : 'Henüz sınıflandırılmış gider kategorisi yok.'}</p></div><button class="small primary" data-page="overview">Grafiklerle analiz et</button></div></section>` : ''}
   <section class="panel"><div class="panel-head"><h2>${state.transactions.total} işlem</h2><button class="primary small" data-action="new-transaction">İşlem ekle</button></div>${transactionTable(state.transactions.items)}<div class="row section-gap"><button class="small" data-action="previous" ${state.offset===0?'disabled':''}>Önceki</button><span class="caption muted">${state.transactions.total?state.offset+1:0}–${Math.min(state.offset+50,state.transactions.total)} / ${state.transactions.total}</span><button class="small" data-action="next" ${state.offset+50>=state.transactions.total?'disabled':''}>Sonraki</button></div></section>`;
 }
 function importsView() {
@@ -334,7 +352,16 @@ async function handleSubmit(event) {
       if(account==='first' && result.account_id)await refresh();
       else render();
     }
-    else if(form.id==='confirm-import') {const result=await api(`/imports/${state.preview.id}/confirm`,{method:'POST',body:{use_statement_opening:data.get('opening')==='on'}});state.preview=null;await refresh();toast(`${result.added} işlem aktarıldı, ${result.skipped} mevcut kayıt atlandı.`);}
+    else if(form.id==='confirm-import') {
+      const preview=state.preview;
+      const result=await api(`/imports/${preview.id}/confirm`,{method:'POST',body:{use_statement_opening:data.get('opening')==='on'}});
+      state.preview=null;
+      if (result.fast_review_count) {
+        state.page='transactions';state.account=preview.account_id;state.month='';state.kind='unclassified';state.offset=0;
+      }
+      await refresh();
+      toast(`${result.added} işlem aktarıldı, ${result.skipped} mevcut kayıt atlandı.`);
+    }
     else if(form.id==='transaction') {await api('/transactions',{method:'POST',body:{account_id:data.get('account'),booked_at:data.get('date'),amount_cents:cents(data.get('amount')),kind:data.get('kind'),category:data.get('category'),description:data.get('description')}});closeModal();await refresh();toast('İşlem eklendi ve harcama özeti güncellendi.');}
     else if(form.id==='classification') {await api('/transactions/'+form.dataset.id,{method:'PATCH',body:{kind:data.get('kind'),category:data.get('category')}});closeModal();await refresh();toast('Sınıflandırma kaydedildi.');}
     else if(form.id==='receipt') {const body=new FormData();body.append('file',data.get('file'));await api(`/transactions/${form.dataset.id}/receipts`,{method:'POST',body});await refresh();await detail(form.dataset.id);toast('Fiş bağlandı.');}
@@ -348,12 +375,20 @@ async function handleClick(event) {
     else if(button.dataset.action==='find-receipt-match') {button.disabled=true;try{await findReceiptMatch();}finally{button.disabled=false;}}
     else if(button.dataset.topic) {state.assistantTopic=button.dataset.topic;render();}
     else if(button.dataset.action==='auto-classify') {
+      const label=button.textContent;
       button.disabled=true;
+      button.setAttribute('aria-busy','true');
+      button.textContent='Dolduruluyor…';
       try {
-        const res=await api('/transactions/auto-classify',{method:'POST',body:{account_id:state.account||null,month:state.month||null}});
+        const res=await api('/transactions/auto-classify',{method:'POST',body:{account_id:state.account||null,month:state.month||null,only_unclassified:true}});
+        state.offset=0;
         await refresh();
-        toast(`${res.classified_count} işlem türü ve ${res.categorized_count} kategori deterministik olarak güncellendi.`);
-      } finally {button.disabled=false;}
+        toast(res.updated_count ? `${res.updated_count} hareket güncellendi.` : 'Otomatik doldurulacak hareket kalmadı.');
+      } finally {
+        button.textContent=label;
+        button.removeAttribute('aria-busy');
+        button.disabled=false;
+      }
     }
     else if(button.dataset.page==='income') {await openIncomePage();}
     else if(button.dataset.page) {state.page=button.dataset.page;state.offset=0;await refresh();}

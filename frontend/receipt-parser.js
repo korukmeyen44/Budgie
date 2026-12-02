@@ -14,7 +14,7 @@
   ['Sağlık & Bakım',/ECZANE|ECZACI|\bILAC\b|RECETE|HASTANE|KLINIK|POLIKLINIK|MUAYENE|DOKTOR|DIS\s*HEKIM|DENTAL|OPTIK|GOZLUK|\bLENS\b|LABORATUVAR|TAHLIL|RONTGEN|MEDIKAL|SAGLIK|PSIKOLOG|TERAPI|DIYETISYEN|VETERINER|GRATIS|WATSONS|ROSSMANN|EVE\s*SHOP|SEPHORA|FLORMAR|KOZMETIK|PARFUM|KUAFOR|BERBER|GUZELLIK|MACFIT|SPOR\s*SALON|FITNESS|PILATES/],
   ['Eğitim & Kültür',/UNIVERSITE|OKUL|KOLEJ|KRES|ANAOKULU|DERSHANE|\bKURS\b|EGITIM|AKADEMI|OSYM|SINAV|KITAPYURDU|BKM\s*KITAP|IDEFIX|D&R|KITABEVI|\bKITAP\b|KIRTASIYE|FOTOKOPI|CINEVERSE|SINEMA|BILETIX|PASSO|BILETINIAL|BUBILET|TIYATRO|KONSER|FESTIVAL|MUZE|SERGI/],
   ['Teknoloji & Ev',/TEKNOSA|MEDIAMARKT|MEDIA\s*MARKT|VATAN\s*BILGISAYAR|ITOPYA|SINERJI|APPLE\s*STORE|DYSON|ARCELIK|\bBEKO\b|VESTEL|BOSCH|SIEMENS|PHILIPS|\bIKEA\b|KOCTAS|BAUHAUS|TEKZEN|VIVENSE|DOGTAS|YATAS|ISTIKBAL|BELLONA|ENGLISH\s*HOME|MADAME\s*COCO|KARACA|BERNARDO|TEFAL|PASABAHCE|ZUCCACIYE|MOBILYA|BEYAZ\s*ESYA|ELEKTRONIK|BILGISAYAR|HIRDAVAT/],
-  ['Alışveriş & Giyim',/LC\s*WAIKIKI|\bLCW\b|DEFACTO|KOTON|\bMAVI\b|\bZARA\b|BERSHKA|PULL\s*&\s*BEAR|STRADIVARIUS|MASSIMO\s*DUTTI|H&M|MANGO|BOYNER|BEYMEN|NETWORK|VAKKO|IPEKYOL|US\s*POLO|PIERRE\s*CARDIN|KIGILI|ALTINYILDIZ|COLINS|DECATHLON|\bNIKE\b|ADIDAS|\bPUMA\b|SKECHERS|\bFLO\b|DEICHMANN|KEMAL\s*TANCA|ATASAY|ALTINBAS|PANDORA|KUYUM|EBEBEK|TOYZZ|OYUNCAK|PETSHOP|GIYIM|TEKSTIL|AYAKKABI|CANTA|TERZI|KURU\s*TEMIZLEME|MAGAZA|BUTIK/],
+  ['Alışveriş & Giyim',/LC\s*WAIKIKI|\bLCW\b|DEFACTO|KOTON|\bMAVI\b|\bZARA\b|BERSHKA|PULL\s*&\s*BEAR|STRADIVARIUS|MASSIMO\s*DUTTI|H&M|\bMANGO\b|BOYNER|BEYMEN|NETWORK|VAKKO|IPEKYOL|US\s*POLO|PIERRE\s*CARDIN|KIGILI|ALTINYILDIZ|COLINS|DECATHLON|\bNIKE\b|ADIDAS|\bPUMA\b|SKECHERS|\bFLO\b|DEICHMANN|KEMAL\s*TANCA|ATASAY|ALTINBAS|PANDORA|KUYUM|EBEBEK|TOYZZ|OYUNCAK|PETSHOP|GIYIM|TEKSTIL|AYAKKABI|CANTA|TERZI|KURU\s*TEMIZLEME|MAGAZA|BUTIK/],
   ['Tatil & Konaklama',/BOOKING|AIRBNB|ETSTUR|ETS\s*TUR|JOLLY|SETUR|TATILBUDUR|TATILSEPETI|GEZINOMI|KONAKLAMA|PANSIYON|RESORT|\bOTEL\b|\bHOTEL\b|\bTATIL\b|SEYAHAT|VIZE/],
   ['Online Alışveriş',/TRENDYOL|HEPSIBURADA|AMAZON|\bN11\b|CICEKSEPETI|PAZARAMA|PTTAVM|DOLAP|GARDROPS|SAHIBINDEN|ALIEXPRESS|\bTEMU\b|E-TICARET|IYZICO|PAYTR/],
   ['Vergi & Harç',/KAMBIYO|BSMV|KKDF|DAMGA\s*VERGISI|STOPAJ|\bMTV\b|TRAFIK\s*CEZA|VERGI|NOTER|\bHARC\b|\bSGK\b|BAGKUR/],
@@ -71,10 +71,19 @@
   const ds=dates.length?Math.max(...dates.map(d=>d.priority)):0,dv=[...new Set(dates.filter(d=>d.priority===ds).map(d=>d.date))];let date=dv.length===1?dv[0]:'';
   if(date){const d=dates.find(d=>d.date===date);field_confidence.date=d.confidence??null;if(d.short)warnings.push('Yıl iki haneli okundu; önerilen yılı kontrol edin.');if(Number.isFinite(d.confidence)&&d.confidence<60)date='';}
   if(!date)warnings.push(dv.length>1?'Birden fazla tarih bulundu; tarihi seçin.':'Tarih belirsiz; fişteki tarihi seçin.');
-  const merchants=lines.slice(0,10).map((l,i)=>{const s=norm(l.text),skip=/\b(FIS|TARIH|TEL|VERGI|VKN|TCKN|ADRES|E-ARSIV|BILGI|MUSTERI|HOSGELDINIZ|SENTETIK)\b|\b(MAH|CAD|SOKAK|NO)\s*[.:]/.test(s)||tokens(l.text).length||!/[A-Z]{3}/.test(s);return {l,score:skip?-Infinity:10-i+(/MARKET|RESTORAN|KAFE|CAFE|ECZANE|PETROL|MIGROS|CARREFOUR|\bBIM\b|A101|\bSOK\b|STARBUCKS|OPET|SHELL|GRATIS|WATSONS|TEKNOSA|IKEA|KOCTAS|LCW|DEFACTO|ZARA|BOYNER/.test(s)?6:0)};}).sort((a,b)=>b.score-a.score);
+  const header=lines.slice(0,10);
+  const timeRow=header.findIndex(l=>/\bSAAT\s*:?\s*\d{1,2}:\d{2}\b/.test(norm(l.text)));
+  const merchantLines=timeRow===-1?header:header.slice(0,timeRow);
+  const merchants=merchantLines.map((l,i)=>{
+   const s=norm(l.text);
+   const skip=/\b(FIS|TARIH|TEL|VERGI|VKN|TCKN|ADRES|E-ARSIV|BILGI|MUSTERI|HOSGELDINIZ|SENTETIK)\b|\bFI[S$]\s*NO\b|\b(MAH|CAD|SOKAK|NO)\s*[.:]/.test(s)||tokens(l.text).length||!/[A-Z]{3}/.test(s);
+   const known=/MARKET|RESTORAN|KAFE|CAFE|ECZANE|PETROL|MIGROS|CARREFOUR|\bBIM\b|A101|\bSOK\b|STARBUCKS|OPET|SHELL|GRATIS|WATSONS|TEKNOSA|IKEA|KOCTAS|LCW|DEFACTO|ZARA|BOYNER/.test(s);
+   return {l,score:skip?-Infinity:10-i+(known?6:0)};
+  }).sort((a,b)=>b.score-a.score);
   const chosen=merchants.find(c=>c.score>-Infinity);let merchant=chosen?.l.text||'';field_confidence.merchant=chosen?.l.confidence??null;
   if(field_confidence.merchant!==null&&field_confidence.merchant<60)merchant='';if(!merchant)warnings.push('İşletme adı belirsiz; fişten kontrol edin.');
-  const foreign=/\b(USD|EUR|GBP)\b|[$€£]/.test(norm(text));if(foreign){total=null;warnings.push('TL dışı para birimi olabilir; tutar aktarılmadı.');}
+  const foreign=lines.some(l=>/\b(USD|EUR|GBP)\b|[$€£]\s*\d|\d\s*[$€£]|^\s*[$€£]\s*$/.test(norm(l.text)));
+  if(foreign){total=null;warnings.push('TL dışı para birimi olabilir; tutar aktarılmadı.');}
   const category=categorize(merchant,text);
   const payments=lines.filter(l=>/\bNAKIT\b|\bKREDI\b|\bBANKA\b/.test(norm(l.text))).map(l=>amount(tokens(l.text).at(-1)||'')).filter(v=>v!==null);
   if(total!==null&&payments.length&&payments.every(v=>v<total))warnings.push('Ödeme satırları toplamla uyuşmayabilir; bölünmüş ödeme veya okuma hatası için kontrol edin.');

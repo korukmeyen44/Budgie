@@ -10,7 +10,7 @@ from collections import Counter
 from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
-from .assistant import categorize
+from .assistant import UNCATEGORIZED, categorize, outgoing_fast_classification
 
 MAX_ROWS = 10000
 KINDS = {'income', 'expense', 'refund', 'transfer', 'investment', 'card_payment', 'cash', 'fee', 'tax', 'unclassified'}
@@ -156,7 +156,13 @@ def parse_statement(content: bytes, filename: str):
             kind = classify(bank_type)
             if amount > 0 and kind in ('fee','tax','card_payment'):
                 kind = 'unclassified'
-            category = categorize(description, bank_type, kind, amount)
+            fast = outgoing_fast_classification(description, bank_type) if amount < 0 and kind == 'unclassified' else None
+            if fast is None:
+                category = categorize(description, bank_type, kind, amount)
+            else:
+                fast_kind, category = fast
+                if category != UNCATEGORIZED:
+                    kind = fast_kind
             records.append(dict(row=rownum, booked_at=booked_at, amount_cents=amount,
                                 source_balance_cents=balance, bank_type=bank_type,
                                 bank_id=bank_id, description=description, kind=kind,

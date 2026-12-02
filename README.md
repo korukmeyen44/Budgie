@@ -63,7 +63,7 @@ Dosyanın tamamı en fazla 8 MB ve 10.000 işlem olabilir. Ham banka dosyası sa
 ## Finansal anlam
 
 - Giriş/çıkış, muhasebesel gelir/gider ile aynı değildir.
-- FAST/havale hareketleri otomatik gelir/gider sayılmaz; kullanıcı sınıflandırır.
+- Giden FAST, açıklamadaki amaca göre gider olarak kategorilendirilir. Örneğin kira payı `Konut & Kira`, yemek payı `Yeme içme`, kişisel borç ödemesi `Bireysel Borç Ödemesi` olur. Açıklama yetersizse işlem `Kategorisiz` olarak incelemeye kalır. **Otomatik doldur** seçildiğinde bu çıkışlar kategorisiz gider olarak kaydedilir. Gelen FAST, EFT ve havale için işlem türü ayrıca doğrulanır.
 - Kart borcu ödemesi tüketim harcamasına tekrar eklenmez. Alışveriş ayrıntısı için kart ekstresi veya kullanıcı girişi gerekir. Bu sürümde otomatik kart ekstresi ayrıştırıcısı yoktur.
 - Kullanıcının `İade` olarak doğruladığı pozitif hareket gelir sayılmaz; seçilen kategorinin giderinden düşülür. Seçili dönemde yalnızca iade varsa net gider negatif görünebilir.
 - Yatırım alımı, hesaplar arası transfer ve ATM çekimi ayrı türlerdir.

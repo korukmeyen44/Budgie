@@ -5,6 +5,7 @@ import math
 import os
 import threading
 import warnings
+from pathlib import Path
 
 from fastapi import HTTPException
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -17,6 +18,9 @@ _engine = None
 def get_engine():
     global _engine
     if _engine is None:
+        if os.name == 'nt':
+            cache_dir = Path(__file__).resolve().parents[2] / '.local' / 'paddle-models'
+            os.environ.setdefault('PADDLE_PDX_CACHE_HOME', str(cache_dir))
         os.environ.setdefault('PADDLE_PDX_MODEL_SOURCE', 'BOS')
         os.environ.setdefault('PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK', 'True')
         from paddleocr import PaddleOCR

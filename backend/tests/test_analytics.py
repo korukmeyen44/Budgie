@@ -118,7 +118,7 @@ def test_receipt_coverage_is_a_subset_and_merchant_enriches_existing_bank_entry(
 
 def test_auto_classification_is_conservative_sign_valid_and_idempotent(client):
     h=signup(client);aid=account(client,h)
-    transfer=add(client,h,aid,-10000,'unclassified',description='FAST MİGROS ödeme')
+    transfer=add(client,h,aid,-10000,'unclassified',description='EFT MİGROS ödeme')
     positive=add(client,h,aid,20000,'unclassified',description='Banka komisyon düzeltmesi')
     purchase=add(client,h,aid,-30000,'unclassified',description='MİGROS alışveriş')
     other=signup(client,'other@example.test')
