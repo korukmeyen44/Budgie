@@ -30,7 +30,8 @@ Budgie, kullanıcının hesaplarını tanımladığı, gelir ve giderlerini kate
 
 | Kapsam | Gereksinim |
 | --- | --- |
-| Proje kapsamı | Banka verisi, kullanıcının bankasından talep ettiği Excel ve CSV dosyaları üzerinden işlenir. Kullanıcının belirttiği Türkiye'deki API erişimi kısıtı nedeniyle bu projede doğrudan banka API entegrasyonu kullanılmaz. |
+| Proje kapsamı · Banka hesabı profilleri | Kullanıcı giriş yaptıktan sonra sahip olduğu her banka hesabı için ayrı bir banka hesabı profili oluşturabilir. Aynı bankadaki birden fazla hesap ayrı profillerde tutulabilir. Profil, finansal hesabın `banka` türündeki kaydıdır. |
+| Proje kapsamı · Hesap dökümü aktarımı | Kullanıcı, bankasından talep edip aldığı Excel veya CSV hesap dökümünü ilgili banka hesabı profilinden yükler. Aktarılan işlemler seçili hesaba bağlanır ve bu hesabın hareketlerinde görünür. Kullanıcının belirttiği Türkiye'deki API erişimi kısıtı nedeniyle proje, kullanıcının yüklediği dosyalar üzerinden ilerler. |
 | Proje kapsamı | Yapay zekâ ajanı, kullanıcının kendi verilerinden anlamlı çıktılar üretir. Kullanıcının istediği raporları hazırlar ve birikim hedefi gibi konularda karar desteği sağlar. Projenin kişisel veri erişim sınırları bu akışta da geçerlidir. |
 | İleride değerlendirilecek | İhtiyaca göre OCR ile fiş okuma eklenebilir. |
 
