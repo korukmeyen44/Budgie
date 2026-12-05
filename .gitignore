@@ -7,11 +7,11 @@ data/
 backups/
 dist/
 node_modules/
-frontend/vendor/
+istemci/vendor/
 *.xlsx
 *.xls
 *.csv
-!frontend/sample.csv
+!istemci/sample.csv
 *.db*
 *.log
 .local/

@@ -1,0 +1,47 @@
+# Budgie
+
+Budgie, kullanıcıların hesaplarını, gelir ve giderlerini ve aylık bütçelerini takip edebileceği bir kişisel bütçe uygulamasıdır. Mevcut geliştirme aşamasında FastAPI ve SQLite altyapısı, React ve TypeScript ana ekranı ve veri modeli tasarımı hazır.
+
+## Proje yapısı
+
+| Dizin | İçerik |
+| --- | --- |
+| `sunucu/` | FastAPI uygulaması, SQLite bağlantısı ve Python bağımlılıkları |
+| `istemci/` | React, TypeScript, React Router ve Vite |
+| `docs/` | [Ürün gereksinimleri](docs/urun-gereksinimleri.md), [akışlar ve kabul ölçütleri](docs/akislar-ve-kabul-olcutleri.md), [modül mimarisi](docs/budgie-modul-mimarisi.md) ve [ER diyagramı](docs/er-diyagrami.md) |
+
+## Yerel kurulum
+
+Python 3.12 ve Node.js 24 LTS gerekir. Komutları deponun kök dizininden başlayarak iki ayrı PowerShell oturumunda çalıştır. Python 3.12, `python` komutuyla açılıyorsa sanal ortamı `python -m venv .venv` ile de oluşturabilirsin.
+
+### Sunucu
+
+```powershell
+Set-Location sunucu
+py -3.12 -m venv .venv
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+```
+
+`GET /saglik` SQLite bağlantısını denetler. Bağlantı başarılıysa `200` ve `{"durum":"hazir"}`, bağlantı kurulamazsa `503` döner. API belgeleri [localhost:8000/docs](http://localhost:8000/docs) adresinde açılır.
+
+### İstemci
+
+```powershell
+Set-Location istemci
+npm ci
+npm run dev
+```
+
+Vite, geliştirme adresini terminalde gösterir. Varsayılan adres [localhost:5173](http://localhost:5173/).
+
+## Kontroller
+
+Komutları `istemci/` içinde çalıştır.
+
+```powershell
+npm run typecheck
+npm run lint
+npm run build
+```

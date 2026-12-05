@@ -35,6 +35,8 @@ Kaynak: WP (IST4017) Dönem Projeleri, 2026–2027 Güz, §5.4–5.7 ve §7.1–
 
 ## Önerilen veri modeli
 
+Aşağıdaki tablo ders PDF’indeki öneriyi özetler. Budgie’nin ilişkileri, kısıtları ve banka aktarımı uzantısı [ER diyagramında](er-diyagrami.md) tanımlanır.
+
 | Tablo | Alanlar | İlişki ve kısıt |
 | --- | --- | --- |
 | `kullanicilar` | `kullanici_adi`, `sifre_ozeti`, `rol` | Hesap, kategori ve bütçelerle 1–N ilişki. |

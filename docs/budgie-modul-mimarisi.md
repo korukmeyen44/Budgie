@@ -5,7 +5,8 @@
 | Proje | Budgie · `school-project` |
 | Mimari karar | Modüler monolit |
 | Karar durumu | Modül sorumlulukları onaylandı |
-| İlk teslim akışı | Giriş → banka hesabı profili oluşturma → CSV veya Excel dökümü yükleme → hesaba ait işlemleri görme |
+| İlk geliştirme kontrolü | Kayıt → giriş → hesap oluşturma → elle işlem ekleme → işlemi listede görme |
+| İlk banka aktarımı kontrolü | Giriş → banka hesabı profili oluşturma → CSV veya Excel dökümü yükleme → hesaba ait işlemleri görme |
 
 ## Mimari karar ve gerekçe
 
@@ -18,20 +19,21 @@ Bir kullanıcı birden fazla banka hesabı profili oluşturabilir. Bankadan ald�
 | Modül | Sorumluluğu ve yönettiği bilgi | Kararın gerekçesi |
 | --- | --- | --- |
 | **Kimlik** | Kullanıcı kaydı, giriş ve oturum yönetimi. Diğer modüllere oturumdaki kullanıcının kimliğini sağlar. | Giriş ve oturum yönetimi değiştiğinde finans akışları aynı kullanıcı kimliğiyle çalışabilir. |
-| **Banka Hesapları** | Kullanıcıya ait banka hesabı profillerini ve kullanıcı ile hesap arasındaki sahiplik ilişkisini yönetir. Hesabın oturumdaki kullanıcıya ait olup olmadığını doğrular. | Döküm yükleme, elle işlem ekleme ve işlem listeleme aynı sahiplik kuralına dayanır. |
+| **Hesaplar** | Nakit, banka ve kredi hesaplarını ve sahiplik ilişkisini yönetir. Banka hesabı profili, banka türündeki hesaptır. | Döküm yükleme, elle işlem ekleme ve işlem listeleme aynı sahiplik kuralına dayanır. |
+| **Kategoriler** | Kişisel ve varsayılan kategorileri yönetir. İşlemler ve Bütçeler, kategorinin erişilebilirliğini ve türünü buradan doğrular. | Kullanıcılar kendi kategorilerini, yöneticiler varsayılan kategorileri yönetir. |
 | **İçe Aktarma** | Döküm dosyasını okur, dosyayı ve satırları doğrular, satırları ortak işlem biçimine dönüştürür. Yükleme sonucunu ve varsa satır hatalarını yönetir. | Bir bankanın sütunları, tarih veya tutar biçimi değiştiğinde uyarlama dosyayı yorumlayan modülde kalır. |
-| **İşlemler** | Dökümden gelen ve elle girilen gelir ve gider kayıtlarını aynı iş kurallarıyla doğrular, ilgili banka hesabına kaydeder ve listeler. İlk sürümde aylık gelir ve gider toplamlarını sorgu olarak sunar. | Kayıt kurallarının tek sahibi olur. Aylık özet ve bütçeler aynı kaydedilmiş işlem verisine dayanır. |
+| **İşlemler** | Dökümden gelen ve elle girilen gelir ve gider kayıtlarını aynı iş kurallarıyla doğrular, ilgili hesaba kaydeder ve listeler. İlk sürümde aylık gelir ve gider toplamlarını sorgu olarak sunar. | Kayıt kurallarının tek sahibi olur. Aylık özet ve bütçeler aynı kaydedilmiş işlem verisine dayanır. |
 | **Bütçeler** | Kullanıcıya ait bütçe limitlerini ve eşik kurallarını yönetir. Eşikleri değerlendirmek için İşlemler’den ilgili harcama toplamını alır. | Bütçe politikası değiştiğinde işlem kayıtlarına veya harcama toplamını üreten kurallara müdahale gerekmez. |
 
 ## Modül işbirliği
 
-Modüller birbirinin işlemlerini tanımlı uygulama arayüzleri üzerinden kullanır. Kalıcı kayıtları, ilgili verinin sahibi olan modül değiştirir. İçe Aktarma, hesap sahipliğini Banka Hesapları üzerinden doğrular ve kayıt için İşlemler’i çağırır. İşlemler, doğrudan kullanıcıdan gelen elle ekleme ve listeleme taleplerinde de Banka Hesapları’nın sahiplik kontrolünü kullanır. Kimlik, bu giriş noktalarına oturumdaki kullanıcıyı sağlar. Bütçeler, İşlemler’in toplama sorgusunu kullanır.
+Modüller birbirinin işlemlerini tanımlı uygulama arayüzleri üzerinden kullanır. Kalıcı kayıtları, ilgili verinin sahibi olan modül değiştirir. İçe Aktarma, hesap sahipliğini Hesaplar üzerinden doğrular ve kayıt için İşlemler’i çağırır. İşlemler, doğrudan kullanıcıdan gelen elle ekleme ve listeleme taleplerinde de Hesaplar’ın sahiplik kontrolünü kullanır. Kimlik, bu giriş noktalarına oturumdaki kullanıcıyı sağlar. Bütçeler, İşlemler’in toplama sorgusunu kullanır.
 
 ```mermaid
 sequenceDiagram
     actor U as Kullanıcı
     participant I as İçe Aktarma
-    participant H as Banka Hesapları
+    participant H as Hesaplar
     participant T as İşlemler
 
     U->>I: Seçilen banka hesabına döküm yükle
@@ -70,4 +72,4 @@ Akış, kullanıcı oturumu doğrulandıktan sonra başlar. Örneğin Excel’de
 | Bir banka dökümünün sütun veya tarih biçimi değişir. | Uyarlama İçe Aktarma’da yapılabilir. İşlem kaydetme ve toplam sorgulama kuralları aynı biçimde çalışır. |
 | Aylık özet ve bütçe harcamaları hesaplanır. | Her iki hesaplamanın veri kaynağı kaydedilmiş işlemlerdir. Bütçe eşiğini Bütçeler değerlendirir. |
 
-Bir sonraki tasarım adımı, bu sorumluluklardan ER diyagramını ve kalıcı veri kurallarını çıkarmak, ardından API sözleşmelerini belirlemektir. Uygulama sırası ve kod içi sınırların uygulanışı `budgie-kodlama-rehberi.md` dosyasındadır.
+[ER diyagramı](er-diyagrami.md) kalıcı veri kurallarını, [kabul ölçütleri](akislar-ve-kabul-olcutleri.md) uygulama sırasını tanımlar. Her akışın API sözleşmesi ilgili modül geliştirilirken netleştirilir.
