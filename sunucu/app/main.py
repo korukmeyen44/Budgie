@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .ayarlar import ayarlar
+from .hesaplar import router as hesaplar_router
 from .kimlik import router as kimlik_router
 from .veritabani import veritabani_oturumu, veritabanini_olustur
 
@@ -31,6 +32,7 @@ app.add_middleware(
 )
 
 app.include_router(kimlik_router)
+app.include_router(hesaplar_router)
 
 
 class SaglikYaniti(BaseModel):

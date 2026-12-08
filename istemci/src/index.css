@@ -187,7 +187,8 @@ a:hover {
   font-size: 0.92rem;
 }
 
-.alan input {
+.alan input,
+.alan select {
   width: 100%;
   padding: 0.65rem 0.8rem;
   border: 1px solid var(--kenar);
@@ -197,7 +198,8 @@ a:hover {
   background: #ffffff;
 }
 
-.alan input:disabled {
+.alan input:disabled,
+.alan select:disabled {
   background: #f3f5f4;
   cursor: not-allowed;
 }
@@ -308,4 +310,157 @@ a:hover {
 
 .bos-durum {
   background: #fafcfa;
+}
+
+.kart-alt-eylem {
+  margin-top: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.dugme.kucuk {
+  padding: 0.42rem 0.75rem;
+  font-size: 0.88rem;
+}
+
+.dugme.tehlike {
+  background: #b42318;
+  color: #ffffff;
+}
+
+.dugme.tehlike:hover:not(:disabled) {
+  background: #911d14;
+}
+
+.hesaplar-alani {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.metrik-seridi {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 1rem;
+}
+
+.metrik-karti {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.metrik-etiket {
+  font-size: 0.85rem;
+  color: var(--ikincil-metin);
+}
+
+.metrik-deger {
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.hesaplar-duzeni {
+  display: grid;
+  grid-template-columns: minmax(18rem, 23rem) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (max-width: 780px) {
+  .hesaplar-duzeni {
+    grid-template-columns: 1fr;
+  }
+}
+
+.hesap-liste-sutunu {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.hesap-kartlari {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.hesap-karti {
+  transition: border-color 0.15s ease;
+}
+
+.hesap-karti.secili {
+  border-color: var(--birincil);
+  box-shadow: 0 0 0 1px var(--birincil);
+}
+
+.hesap-karti-ust {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.hesap-karti-ust h3 {
+  margin: 0.35rem 0 0;
+  font-size: 1.12rem;
+}
+
+.tur-rozeti {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 0.12rem 0.55rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.tur-rozeti.tur-banka {
+  background: #e4f2eb;
+  color: #16593f;
+}
+
+.tur-rozeti.tur-nakit {
+  background: #edf0ec;
+  color: #38463e;
+}
+
+.tur-rozeti.tur-kredi {
+  background: #fbeee6;
+  color: #8f3d14;
+}
+
+.bakiye-blogu {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.bakiye-etiket {
+  font-size: 0.78rem;
+  color: var(--ikincil-metin);
+}
+
+.bakiye-deger {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.hesap-alt-bilgi {
+  margin: 0.65rem 0 0;
+  font-size: 0.88rem;
+}
+
+.kart-eylemler,
+.form-dugmeler {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+}
+
+.secili-profil-paneli .profil-notu {
+  margin-top: 0.9rem;
+  font-size: 0.9rem;
 }
