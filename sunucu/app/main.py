@@ -2,11 +2,14 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from .ayarlar import ayarlar
+from .kimlik import router as kimlik_router
 from .veritabani import veritabani_oturumu, veritabanini_olustur
 
 
@@ -18,6 +21,16 @@ async def yasam_dongusu(_uygulama: FastAPI):
 
 
 app = FastAPI(title="Budgie", lifespan=yasam_dongusu)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ayarlar.cors_koken_listesi,
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(kimlik_router)
 
 
 class SaglikYaniti(BaseModel):

@@ -1,7 +1,7 @@
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
 
 # Komut hangi dizinden çalıştırılırsa çalıştırılsın sunucu/ kökünü sabit olarak bulur.
 SUNUCU_DIZINI = Path(__file__).resolve().parents[1]
@@ -19,6 +19,18 @@ class Ayarlar(BaseSettings):
     # .env içinde VERITABANI_URL verilmezse sunucu/budgie.db disk dosyasını kullanır;
     # veriler RAM yerine bu dosyada tutulduğu için program kapanıp açılsa da kalıcıdır.
     veritabani_url: str = f"sqlite:///{(SUNUCU_DIZINI / 'budgie.db').as_posix()}"
+    secret_key: str = Field(min_length=32)
+    jwt_algoritma: str = "HS256"
+    erisim_belirteci_dakika: int = Field(default=60, ge=1)
+    cors_kokenleri: str = (
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:4173,http://127.0.0.1:4173"
+    )
+
+    @property
+    def cors_koken_listesi(self) -> list[str]:
+        """Virgülle ayrılmış CORS kökenlerini temizlenmiş liste olarak döndürür."""
+        return [koken.strip() for koken in self.cors_kokenleri.split(",") if koken.strip()]
 
 
 ayarlar = Ayarlar()

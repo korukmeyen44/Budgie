@@ -1,0 +1,49 @@
+import { Link, NavLink, Outlet } from 'react-router'
+import { useOturum } from '../kancalar/useOturum'
+
+export function UygulamaYerlesimi() {
+  const { kullanici, cikisYap } = useOturum()
+
+  return (
+    <div className="kabuk">
+      <header className="ust-cubuk">
+        <div className="ust-cubuk-ic">
+          <div className="ust-sol">
+            <Link to="/" className="marka">
+              Budgie
+            </Link>
+            <nav className="gezinme" aria-label="Ana gezinme">
+              <NavLink
+                to="/"
+                end
+                className={({ isActive }) =>
+                  isActive ? 'gezinme-baglanti etkin' : 'gezinme-baglanti'
+                }
+              >
+                Özet
+              </NavLink>
+            </nav>
+          </div>
+
+          {kullanici && (
+            <div className="ust-sag">
+              <span className="kullanici-etiketi">
+                <strong>{kullanici.kullaniciAdi}</strong>
+                <span className="rol-rozeti">
+                  {kullanici.rol === 'yonetici' ? 'Yönetici' : 'Kullanıcı'}
+                </span>
+              </span>
+              <button type="button" className="dugme ikincil" onClick={cikisYap}>
+                Çıkış yap
+              </button>
+            </div>
+          )}
+        </div>
+      </header>
+
+      <main className="sayfa">
+        <Outlet />
+      </main>
+    </div>
+  )
+}
