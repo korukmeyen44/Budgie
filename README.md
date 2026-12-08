@@ -24,6 +24,8 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
+Test ve geliştirme bağımlılıklarını da kurmak için `.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt` komutunu çalıştır.
+
 `GET /saglik` SQLite bağlantısını denetler. Bağlantı başarılıysa `200` ve `{"durum":"hazir"}`, bağlantı kurulamazsa `503` döner. API belgeleri [localhost:8000/docs](http://localhost:8000/docs) adresinde açılır.
 
 ### İstemci
