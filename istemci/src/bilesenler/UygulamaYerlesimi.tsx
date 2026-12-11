@@ -38,6 +38,14 @@ export function UygulamaYerlesimi() {
               >
                 İşlemler
               </NavLink>
+              <NavLink
+                to="/butceler"
+                className={({ isActive }) =>
+                  isActive ? 'gezinme-baglanti etkin' : 'gezinme-baglanti'
+                }
+              >
+                Bütçeler
+              </NavLink>
             </nav>
           </div>
 

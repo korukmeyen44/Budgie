@@ -107,6 +107,7 @@ def test_aylik_ozet_toplamlar_ve_kategori_harcamalari_ao_01(
                 "islemSayisi": 1,
             },
         ],
+        "butceDurumlari": [],
     }
 
 
@@ -164,6 +165,7 @@ def test_aylik_ozet_bos_ay_ao_03(api_istemcisi: TestClient) -> None:
         "netKurus": 0,
         "islemSayisi": 0,
         "kategoriHarcamalari": [],
+        "butceDurumlari": [],
     }
 
 

@@ -97,14 +97,14 @@ Dayanak Z5–Z7 ve teknik belgedeki bütçe doluluğu adımı.
 
 Bütçe oluşturma için `201` ve başka kullanıcıya özel bütçe kategorisi için `404`, bu planın genel oluşturma ve sahiplik kurallarından çıkardığı API sözleşmesi kararlarıdır.
 
-### Karar bekliyor · Tam %80 ve %100’de çubuk rengi
+### Karar · Tam %80 ve %100’de çubuk rengi
 
 | Senaryo | Z7 metnindeki “üstü” ifadesi | PDF’teki örnek kod | Durum |
 | --- | --- | --- | --- |
-| BT-07 · 1.000 TL sınır, 800 TL harcama | Normal | Turuncu | Karar bekliyor |
-| BT-08 · 1.000 TL sınır, 1.000 TL harcama | Turuncu | Kırmızı | Karar bekliyor |
+| BT-07 · 1.000 TL sınır, 800 TL harcama | Normal | Turuncu | Karar verildi (`>=` kuralı: Turuncu) |
+| BT-08 · 1.000 TL sınır, 1.000 TL harcama | Turuncu | Kırmızı | Karar verildi (`>=` kuralı: Kırmızı) |
 
-Her iki senaryoda gösterilecek tutar ve yüzde bellidir. Renk beklentisi karar sonrasında testte sabitlenir. %85 ve %105 senaryoları bu karardan bağımsız olarak doğrulanabilir. Ayrıntı için [teknik gereksinimlerdeki bütçe doluluğu](teknik-gereksinimler.md#5-bütçe-doluluğu) bölümüne bakın.
+Tam %80 ve %100 eşikleri için PDF örnek kodundaki `>=` kuralı seçilmiştir: `%80` ve üstü turuncu (`uyari`), `%100` ve üstü kırmızı (`asim`) gösterilir. Ayrıntı için [teknik gereksinimlerdeki bütçe doluluğu](teknik-gereksinimler.md#5-bütçe-doluluğu) bölümüne bakın.
 
 ## Akışları tamamlanmış sayma
 

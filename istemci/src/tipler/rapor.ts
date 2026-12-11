@@ -1,3 +1,5 @@
+import type { ButceDurumu } from './butce'
+
 export interface KategoriHarcama {
   kategoriId: number
   kategoriAd: string
@@ -12,4 +14,5 @@ export interface AylikRapor {
   netKurus: number
   islemSayisi: number
   kategoriHarcamalari: KategoriHarcama[]
+  butceDurumlari: ButceDurumu[]
 }

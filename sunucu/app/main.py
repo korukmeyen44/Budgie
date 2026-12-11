@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .ayarlar import ayarlar
+from .butceler import router as butceler_router
 from .hesaplar import router as hesaplar_router
 from .ice_aktarma import router as ice_aktarma_router
 from .islemler import router as islemler_router
@@ -40,6 +41,7 @@ app.include_router(hesaplar_router)
 app.include_router(ice_aktarma_router)
 app.include_router(kategoriler_router)
 app.include_router(islemler_router)
+app.include_router(butceler_router)
 app.include_router(raporlar_router)
 
 

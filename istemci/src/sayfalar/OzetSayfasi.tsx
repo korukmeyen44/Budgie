@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router'
 import { hesaplariGetir } from '../api/hesaplar'
 import { ApiHatasi } from '../api/istemci'
 import { aylikRaporGetir } from '../api/raporlar'
+import { ButceCubugu } from '../bilesenler/ButceCubugu'
 import { useOturum } from '../kancalar/useOturum'
 import type { Hesap } from '../tipler/hesap'
 import type { AylikRapor } from '../tipler/rapor'
@@ -361,12 +362,46 @@ export function OzetSayfasi() {
           </div>
         </article>
 
-        <article className="kart bos-durum">
-          <h2>Bütçe doluluğu (sonraki adım)</h2>
-          <p>
-            Aylık kategori bütçe sınırları ve doluluk çubukları bir sonraki geliştirme
-            adımında bu ekrana eklenecek.
-          </p>
+        <article className="kart">
+          <div className="alan-baslik-satir">
+            <h2>Bütçe doluluğu</h2>
+            <Link
+              to={`/butceler?ay=${rapor ? rapor.ay : aktifAy}`}
+              className="baglanti-dugme"
+            >
+              Bütçeleri yönet
+            </Link>
+          </div>
+
+          {rapor && rapor.butceDurumlari.length > 0 ? (
+            <div className="butce-ozet-listesi">
+              {rapor.butceDurumlari.map((kalem) => (
+                <ButceCubugu
+                  key={kalem.butceId}
+                  kategoriAd={kalem.kategoriAd}
+                  harcananKurus={kalem.harcananKurus}
+                  sinirKurus={kalem.sinirKurus}
+                  islemBaglantisi={`/islemler?baslangic=${aySinirlari.baslangic}&bitis=${aySinirlari.bitis}&kategoriId=${kalem.kategoriId}&tur=gider`}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="bos-kategori-alani">
+              <p>
+                {ayGecerli
+                  ? `${ayEtiketiBicimle(aktifAy)} için henüz bütçe sınırı tanımlanmadı.`
+                  : 'Seçili ay için henüz bütçe sınırı tanımlanmadı.'}
+              </p>
+              <div className="kart-alt-eylem">
+                <Link
+                  to={`/butceler?ay=${ayGecerli ? aktifAy : buAyIso()}`}
+                  className="dugme ikincil kucuk"
+                >
+                  Bütçe tanımla
+                </Link>
+              </div>
+            </div>
+          )}
         </article>
       </div>
     </section>

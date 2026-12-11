@@ -1,16 +1,18 @@
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .guvenlik import mevcut_kullanici
-from .modeller import Islem, Kategori, Kullanici
+from .modeller import Butce, Islem, Kategori, Kullanici
 from .semalar import CamelModel
 from .veritabani import veritabani_oturumu
 
 router = APIRouter(prefix="/raporlar", tags=["raporlar"])
+
+ButceDurumTuru = Literal["normal", "uyari", "asim"]
 
 
 def ay_araligi_coz(ay: str) -> tuple[date, date]:
@@ -34,6 +36,18 @@ def ay_araligi_coz(ay: str) -> tuple[date, date]:
     return baslangic, bitis_haric
 
 
+def butce_doluluk_durumu(harcanan_kurus: int, sinir_kurus: int) -> tuple[int, ButceDurumTuru]:
+    """Harcanan tutar ve bütçe sınırından aşağı yuvarlanan yüzde ile eşik durumunu hesaplar."""
+    yuzde = (harcanan_kurus * 100) // sinir_kurus
+    if yuzde >= 100:
+        durum: ButceDurumTuru = "asim"
+    elif yuzde >= 80:
+        durum = "uyari"
+    else:
+        durum = "normal"
+    return yuzde, durum
+
+
 class KategoriHarcamaCiktisi(CamelModel):
     """Belirli bir ayda tek bir gider kategorisine ait toplam harcama özeti."""
 
@@ -43,8 +57,21 @@ class KategoriHarcamaCiktisi(CamelModel):
     islem_sayisi: int
 
 
+class ButceDurumuCiktisi(CamelModel):
+    """Seçili ayda tanımlı bütçe sınırı ve gerçekleşen harcama oranı."""
+
+    butce_id: int
+    kategori_id: int
+    kategori_ad: str
+    sinir_kurus: int
+    harcanan_kurus: int
+    kalan_kurus: int
+    doluluk_yuzdesi: int
+    durum: ButceDurumTuru
+
+
 class AylikRaporCiktisi(CamelModel):
-    """Seçili aya ait gelir, gider, net tutar ve kategori harcamaları."""
+    """Seçili aya ait gelir, gider, net tutar, kategori harcamaları ve bütçe dolulukları."""
 
     ay: str
     toplam_gelir_kurus: int
@@ -52,6 +79,7 @@ class AylikRaporCiktisi(CamelModel):
     net_kurus: int
     islem_sayisi: int
     kategori_harcamalari: list[KategoriHarcamaCiktisi]
+    butce_durumlari: list[ButceDurumuCiktisi]
 
 
 class RaporServisi:
@@ -108,6 +136,35 @@ class RaporServisi:
             key=lambda k: (-k.toplam_kurus, k.kategori_ad.casefold(), k.kategori_id)
         )
 
+        butce_satirlari = self.oturum.execute(
+            select(Butce, Kategori.ad)
+            .join(Kategori, Kategori.id == Butce.kategori_id)
+            .where(
+                Butce.kullanici_id == self.kullanici_id,
+                Butce.ay == ay,
+            )
+        ).all()
+
+        butce_durumlari: list[ButceDurumuCiktisi] = []
+        for butce, kategori_ad in butce_satirlari:
+            harcanan = kategori_toplamlari.get(butce.kategori_id, (kategori_ad, 0, 0))[1]
+            yuzde, durum = butce_doluluk_durumu(harcanan, butce.sinir_kurus)
+            butce_durumlari.append(
+                ButceDurumuCiktisi(
+                    butce_id=butce.id,
+                    kategori_id=butce.kategori_id,
+                    kategori_ad=kategori_ad,
+                    sinir_kurus=butce.sinir_kurus,
+                    harcanan_kurus=harcanan,
+                    kalan_kurus=butce.sinir_kurus - harcanan,
+                    doluluk_yuzdesi=yuzde,
+                    durum=durum,
+                )
+            )
+        butce_durumlari.sort(
+            key=lambda b: (-b.doluluk_yuzdesi, b.kategori_ad.casefold(), b.butce_id)
+        )
+
         return AylikRaporCiktisi(
             ay=ay,
             toplam_gelir_kurus=toplam_gelir,
@@ -115,6 +172,7 @@ class RaporServisi:
             net_kurus=toplam_gelir - toplam_gider,
             islem_sayisi=islem_sayisi,
             kategori_harcamalari=kategori_harcamalari,
+            butce_durumlari=butce_durumlari,
         )
 
 
@@ -131,5 +189,5 @@ def aylik_rapor_getir(
     servis: Annotated[RaporServisi, Depends(rapor_servisi_getir)],
     ay: Annotated[str, Query()],
 ) -> AylikRaporCiktisi:
-    """Seçili ay için toplam gelir, gider, net tutar ve kategori harcamalarını döndürür."""
+    """Seçili ay için toplam gelir, gider, net tutar, kategori harcamaları ve bütçe durumlarını döndürür."""
     return servis.aylik_ozet(ay)
