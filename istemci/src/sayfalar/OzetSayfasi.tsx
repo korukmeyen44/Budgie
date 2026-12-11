@@ -1,16 +1,55 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { hesaplariGetir } from '../api/hesaplar'
 import { ApiHatasi } from '../api/istemci'
+import { aylikRaporGetir } from '../api/raporlar'
 import { useOturum } from '../kancalar/useOturum'
 import type { Hesap } from '../tipler/hesap'
+import type { AylikRapor } from '../tipler/rapor'
 import { kurustanTlBicimle } from '../yardimcilar/para'
+import {
+  ayEtiketiBicimle,
+  ayGecerliMi,
+  ayKaydir,
+  aySinirTarihleri,
+  buAyIso,
+} from '../yardimcilar/tarih'
+
+interface HesapDurumu {
+  anahtar: string
+  hesaplar: Hesap[]
+  hata: string | null
+}
+
+interface RaporDurumu {
+  anahtar: string
+  rapor: AylikRapor | null
+  hata: string | null
+}
 
 export function OzetSayfasi() {
   const { kullanici, belirtec } = useOturum()
-  const [hesaplar, setHesaplar] = useState<Hesap[]>([])
-  const [yukleniyor, setYukleniyor] = useState<boolean>(() => Boolean(belirtec))
-  const [hata, setHata] = useState<string | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [yenileSayaci, setYenileSayaci] = useState(0)
+
+  const urlAy = searchParams.get('ay')
+  const aktifAy = urlAy && urlAy.trim() ? urlAy.trim() : buAyIso()
+  const ayGecerli = ayGecerliMi(aktifAy)
+  const aySinirlari = useMemo(() => aySinirTarihleri(aktifAy), [aktifAy])
+
+  const hesapAnahtari = belirtec ? `${belirtec}:${yenileSayaci}` : ''
+  const raporAnahtari = belirtec ? `${belirtec}:${aktifAy}:${yenileSayaci}` : ''
+
+  const [hesapDurumu, setHesapDurumu] = useState<HesapDurumu>({
+    anahtar: '',
+    hesaplar: [],
+    hata: null,
+  })
+  const [raporDurumu, setRaporDurumu] = useState<RaporDurumu>({
+    anahtar: '',
+    rapor: null,
+    hata: null,
+  })
 
   useEffect(() => {
     if (!belirtec) {
@@ -21,60 +60,274 @@ export function OzetSayfasi() {
     hesaplariGetir(belirtec)
       .then((liste) => {
         if (!iptal) {
-          setHesaplar(liste)
-          setHata(null)
+          setHesapDurumu({
+            anahtar: hesapAnahtari,
+            hesaplar: liste,
+            hata: null,
+          })
         }
       })
       .catch((yakalanan) => {
         if (iptal) {
           return
         }
-        if (yakalanan instanceof ApiHatasi) {
-          setHata(yakalanan.ayrinti)
-        } else {
-          setHata('Hesap özeti yüklenirken hata oluştu.')
-        }
-      })
-      .finally(() => {
-        if (!iptal) {
-          setYukleniyor(false)
-        }
+        const mesaj =
+          yakalanan instanceof ApiHatasi
+            ? yakalanan.ayrinti
+            : 'Hesap özeti yüklenirken hata oluştu.'
+        setHesapDurumu({
+          anahtar: hesapAnahtari,
+          hesaplar: [],
+          hata: mesaj,
+        })
       })
 
     return () => {
       iptal = true
     }
-  }, [belirtec])
+  }, [belirtec, hesapAnahtari])
+
+  useEffect(() => {
+    if (!belirtec) {
+      return
+    }
+
+    let iptal = false
+    aylikRaporGetir(belirtec, aktifAy)
+      .then((yanit) => {
+        if (!iptal) {
+          setRaporDurumu({
+            anahtar: raporAnahtari,
+            rapor: yanit,
+            hata: null,
+          })
+        }
+      })
+      .catch((yakalanan) => {
+        if (iptal) {
+          return
+        }
+        const mesaj =
+          yakalanan instanceof ApiHatasi
+            ? yakalanan.ayrinti
+            : 'Aylık özet yüklenirken hata oluştu.'
+        setRaporDurumu({
+          anahtar: raporAnahtari,
+          rapor: null,
+          hata: mesaj,
+        })
+      })
+
+    return () => {
+      iptal = true
+    }
+  }, [belirtec, aktifAy, raporAnahtari])
+
+  const hesapYukleniyor = Boolean(belirtec) && hesapDurumu.anahtar !== hesapAnahtari
+  const raporYukleniyor = Boolean(belirtec) && raporDurumu.anahtar !== raporAnahtari
 
   const toplamBakiyeKurus = useMemo(
-    () => hesaplar.reduce((toplam, hesap) => toplam + hesap.guncelKurus, 0),
-    [hesaplar],
+    () =>
+      hesapDurumu.hesaplar.reduce((toplam, hesap) => toplam + hesap.guncelKurus, 0),
+    [hesapDurumu.hesaplar],
   )
 
   const bankaProfiliSayisi = useMemo(
-    () => hesaplar.filter((hesap) => hesap.tur === 'banka').length,
-    [hesaplar],
+    () => hesapDurumu.hesaplar.filter((hesap) => hesap.tur === 'banka').length,
+    [hesapDurumu.hesaplar],
   )
+
+  function aySec(yeniAy: string) {
+    if (!yeniAy) {
+      return
+    }
+    const sonraki = new URLSearchParams(searchParams)
+    sonraki.set('ay', yeniAy)
+    setSearchParams(sonraki)
+  }
+
+  const rapor = raporDurumu.rapor
+  const netSinifi =
+    rapor && rapor.netKurus < 0
+      ? 'tutar-gider'
+      : rapor && rapor.netKurus > 0
+        ? 'tutar-gelir'
+        : ''
 
   return (
     <section className="ozet-alani" aria-labelledby="ozet-basligi">
-      <header className="sayfa-basligi">
+      <header className="sayfa-basligi ay-secici-cubuk">
         <div>
           <p className="kucuk-etiket">Aylık Özet</p>
           <h1 id="ozet-basligi">Hoş geldin, {kullanici?.kullaniciAdi}</h1>
+          <p className="aciklama">
+            {ayGecerli
+              ? `${ayEtiketiBicimle(aktifAy)} dönemine ait gelir, gider ve kategori dağılımı.`
+              : 'Seçili ay dönemi için özet görünümü.'}
+          </p>
+        </div>
+
+        <div className="ay-secici-kontroller" role="group" aria-label="Ay seçici">
+          <button
+            type="button"
+            className="dugme ikincil kucuk"
+            onClick={() => aySec(ayKaydir(aktifAy, -1))}
+          >
+            Önceki ay
+          </button>
+
+          <label className="gizli-etiket" htmlFor="ozet-ay-secici">
+            Ay seçin
+          </label>
+          <input
+            id="ozet-ay-secici"
+            type="month"
+            value={ayGecerli ? aktifAy : ''}
+            onChange={(olay) => aySec(olay.target.value)}
+            aria-label="Ay seçin"
+          />
+
+          <button
+            type="button"
+            className="dugme ikincil kucuk"
+            onClick={() => aySec(ayKaydir(aktifAy, 1))}
+          >
+            Sonraki ay
+          </button>
         </div>
       </header>
+
+      {raporYukleniyor ? (
+        <article className="kart" role="status" aria-live="polite">
+          <p>Aylık özet yükleniyor...</p>
+        </article>
+      ) : raporDurumu.hata ? (
+        <article className="kart hata-kutu" role="alert">
+          <h2>Aylık özet yüklenemedi</h2>
+          <p>{raporDurumu.hata}</p>
+          <div className="form-dugmeler">
+            <button
+              type="button"
+              className="dugme ikincil"
+              onClick={() => setYenileSayaci((s) => s + 1)}
+            >
+              Tekrar dene
+            </button>
+            {!ayGecerli && (
+              <button
+                type="button"
+                className="dugme birincil"
+                onClick={() => aySec(buAyIso())}
+              >
+                Bu aya dön
+              </button>
+            )}
+          </div>
+        </article>
+      ) : rapor ? (
+        <>
+          <div className="metrik-seridi">
+            <article className="kart metrik-karti">
+              <span className="metrik-etiket">Toplam gelir</span>
+              <strong className="metrik-deger tutar-gelir">
+                +{kurustanTlBicimle(rapor.toplamGelirKurus)}
+              </strong>
+            </article>
+            <article className="kart metrik-karti">
+              <span className="metrik-etiket">Toplam gider</span>
+              <strong className="metrik-deger tutar-gider">
+                -{kurustanTlBicimle(rapor.toplamGiderKurus)}
+              </strong>
+            </article>
+            <article className="kart metrik-karti">
+              <span className="metrik-etiket">Net tutar</span>
+              <strong className={`metrik-deger ${netSinifi}`}>
+                {rapor.netKurus > 0 ? '+' : ''}
+                {kurustanTlBicimle(rapor.netKurus)}
+              </strong>
+            </article>
+          </div>
+
+          <article className="kart" aria-labelledby="kategori-harcama-basligi">
+            <div className="alan-baslik-satir">
+              <h2 id="kategori-harcama-basligi">Kategori bazında harcamalar</h2>
+              {rapor.islemSayisi > 0 && (
+                <Link
+                  to={`/islemler?baslangic=${aySinirlari.baslangic}&bitis=${aySinirlari.bitis}`}
+                  className="baglanti-dugme"
+                >
+                  Dönem işlemlerini gör ({rapor.islemSayisi})
+                </Link>
+              )}
+            </div>
+
+            {rapor.kategoriHarcamalari.length === 0 ? (
+              <div className="bos-kategori-alani">
+                <p>
+                  {rapor.islemSayisi === 0
+                    ? `${ayEtiketiBicimle(rapor.ay)} için kayıtlı işlem bulunmuyor.`
+                    : `${ayEtiketiBicimle(rapor.ay)} için gider kaydı bulunmuyor.`}
+                </p>
+                <div className="kart-alt-eylem">
+                  <Link to="/islemler/yeni" className="dugme birincil kucuk">
+                    İşlem ekle
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              <ul className="kategori-harcama-listesi">
+                {rapor.kategoriHarcamalari.map((kalem) => {
+                  const payYuzde =
+                    rapor.toplamGiderKurus > 0
+                      ? Math.round((kalem.toplamKurus / rapor.toplamGiderKurus) * 100)
+                      : 0
+
+                  return (
+                    <li key={kalem.kategoriId} className="kategori-harcama-satir">
+                      <div className="kategori-harcama-ust">
+                        <div>
+                          <Link
+                            to={`/islemler?baslangic=${aySinirlari.baslangic}&bitis=${aySinirlari.bitis}&kategoriId=${kalem.kategoriId}&tur=gider`}
+                            className="kategori-harcama-ad"
+                          >
+                            {kalem.kategoriAd}
+                          </Link>
+                          <span className="kategori-harcama-adet">
+                            {kalem.islemSayisi} işlem · %{payYuzde}
+                          </span>
+                        </div>
+                        <strong className="tutar-gider">
+                          {kurustanTlBicimle(kalem.toplamKurus)}
+                        </strong>
+                      </div>
+                      <div
+                        className="harcama-cubuk-dis"
+                        aria-hidden="true"
+                      >
+                        <div
+                          className="harcama-cubuk-ic"
+                          style={{ width: `${Math.min(100, Math.max(2, payYuzde))}%` }}
+                        />
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </article>
+        </>
+      ) : null}
 
       <div className="ozet-izgara">
         <article className="kart">
           <h2>Hesap özeti</h2>
-          {yukleniyor ? (
+          {hesapYukleniyor ? (
             <p role="status">Hesaplarınız yükleniyor...</p>
-          ) : hata ? (
+          ) : hesapDurumu.hata ? (
             <p className="hata-mesaji" role="alert">
-              {hata}
+              {hesapDurumu.hata}
             </p>
-          ) : hesaplar.length === 0 ? (
+          ) : hesapDurumu.hesaplar.length === 0 ? (
             <p>
               Henüz kayıtlı hesabınız bulunmuyor. İlk hesabınızı veya banka profilinizi
               ekleyerek başlayın.
@@ -87,7 +340,7 @@ export function OzetSayfasi() {
               </div>
               <div>
                 <dt>Hesap sayısı</dt>
-                <dd>{hesaplar.length}</dd>
+                <dd>{hesapDurumu.hesaplar.length}</dd>
               </div>
               <div>
                 <dt>Banka hesabı profili</dt>
@@ -109,10 +362,10 @@ export function OzetSayfasi() {
         </article>
 
         <article className="kart bos-durum">
-          <h2>Sonraki adımlar hazırlanıyor</h2>
+          <h2>Bütçe doluluğu (sonraki adım)</h2>
           <p>
-            Aylık gelir/gider toplamları ve bütçe doluluk çubukları sonraki
-            geliştirme adımında bu ekrana eklenecek.
+            Aylık kategori bütçe sınırları ve doluluk çubukları bir sonraki geliştirme
+            adımında bu ekrana eklenecek.
           </p>
         </article>
       </div>

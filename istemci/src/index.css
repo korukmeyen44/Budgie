@@ -711,3 +711,103 @@ a:hover {
 .gecmis-tablo-sarici {
   margin-top: 0.75rem;
 }
+
+.ay-secici-cubuk {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.ay-secici-kontroller {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.ay-secici-kontroller input[type='month'] {
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--kenar);
+  border-radius: 0.5rem;
+  font: inherit;
+  color: inherit;
+  background: var(--yuzey);
+}
+
+.gizli-etiket {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.bos-kategori-alani {
+  margin-top: 0.5rem;
+}
+
+.kategori-harcama-listesi {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.kategori-harcama-satir {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.kategori-harcama-ust {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.kategori-harcama-ust > div {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.kategori-harcama-ad {
+  font-weight: 600;
+  color: #18241f;
+  text-decoration: none;
+}
+
+.kategori-harcama-ad:hover {
+  color: var(--birincil);
+  text-decoration: underline;
+}
+
+.kategori-harcama-adet {
+  font-size: 0.84rem;
+  color: var(--ikincil-metin);
+}
+
+.harcama-cubuk-dis {
+  width: 100%;
+  height: 0.5rem;
+  background: #e9efea;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.harcama-cubuk-ic {
+  height: 100%;
+  background: var(--birincil);
+  border-radius: 999px;
+}
