@@ -32,3 +32,21 @@ export function turkceAcilisBakiyesiKurusaCevir(metin: string): number | null {
 
   return Number.isSafeInteger(sonuc) ? sonuc : null
 }
+
+export function turkcePozitifTutarKurusaCevir(metin: string): number | null {
+  const temiz = metin.trim()
+  if (!/^\d+(?:,\d{1,2})?$/.test(temiz)) {
+    return null
+  }
+
+  const [tlMetni, kurusMetni = ''] = temiz.split(',')
+  const tl = Number(tlMetni)
+  const kurus = Number(kurusMetni.padEnd(2, '0'))
+  const toplam = tl * 100 + kurus
+
+  if (!Number.isSafeInteger(toplam) || toplam <= 0) {
+    return null
+  }
+
+  return toplam
+}

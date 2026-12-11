@@ -2,8 +2,11 @@ import { Navigate, Route, Routes } from 'react-router'
 import { OturumSaglayici } from './baglam/OturumSaglayici'
 import { KorumaliRota } from './bilesenler/KorumaliRota'
 import { UygulamaYerlesimi } from './bilesenler/UygulamaYerlesimi'
+import { DokumYuklemeSayfasi } from './sayfalar/DokumYuklemeSayfasi'
 import { GirisSayfasi } from './sayfalar/GirisSayfasi'
 import { HesaplarSayfasi } from './sayfalar/HesaplarSayfasi'
+import { IslemFormuSayfasi } from './sayfalar/IslemFormuSayfasi'
+import { IslemlerSayfasi } from './sayfalar/IslemlerSayfasi'
 import { KayitSayfasi } from './sayfalar/KayitSayfasi'
 import { OzetSayfasi } from './sayfalar/OzetSayfasi'
 
@@ -18,6 +21,13 @@ export default function App() {
           <Route element={<UygulamaYerlesimi />}>
             <Route path="/" element={<OzetSayfasi />} />
             <Route path="/hesaplar" element={<HesaplarSayfasi />} />
+            <Route
+              path="/hesaplar/:hesapId/dokum-yukle"
+              element={<DokumYuklemeSayfasi />}
+            />
+            <Route path="/islemler" element={<IslemlerSayfasi />} />
+            <Route path="/islemler/yeni" element={<IslemFormuSayfasi />} />
+            <Route path="/islemler/:id" element={<IslemFormuSayfasi />} />
           </Route>
         </Route>
 

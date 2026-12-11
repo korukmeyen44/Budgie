@@ -1,14 +1,11 @@
-"""Budgie'nin 5 çekirdek veritabanı tablosunu tanımlayan SQLAlchemy 2 ORM modelleri.
+"""Budgie'nin veritabanı tablolarını tanımlayan SQLAlchemy 2 ORM modelleri."""
 
-Not: Banka dökümü aktarımı için planlanan `ice_aktarmalar` tablosu ve
-`islemler.ice_aktarma_id` ilişkisi Akış 4 aşamasında eklenecektir.
-"""
-
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import (
     CheckConstraint,
     Date,
+    DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -47,14 +44,21 @@ class Kullanici(TabanModel):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
-    # Islem.kullanici_id hem Kullanici'ya hem de (hesap_id, kullanici_id) bileşik FK'sine
-    # katıldığı için foreign_keys ve overlaps tanımlanarak SQLAlchemy belirsizlik uyarısı önlenir.
+    ice_aktarmalar: Mapped[list["IceAktarma"]] = relationship(
+        back_populates="kullanici",
+        foreign_keys="[IceAktarma.kullanici_id]",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        overlaps="hesap,ice_aktarmalar",
+    )
+    # Islem.kullanici_id hem Kullanici'ya hem de (hesap_id, kullanici_id) ve
+    # (ice_aktarma_id, hesap_id, kullanici_id) bileşik FK'lerine katıldığı için overlaps belirtilir.
     islemler: Mapped[list["Islem"]] = relationship(
         back_populates="kullanici",
         foreign_keys="[Islem.kullanici_id]",
         cascade="all, delete-orphan",
         passive_deletes=True,
-        overlaps="hesap,islemler",
+        overlaps="hesap,ice_aktarma,islemler",
     )
     butceler: Mapped[list["Butce"]] = relationship(
         back_populates="kullanici",
@@ -68,7 +72,7 @@ class Hesap(TabanModel):
 
     __tablename__ = "hesaplar"
     __table_args__ = (
-        # islemler tablosundaki bileşik (hesap_id, kullanici_id) yabancı anahtarının
+        # islemler ve ice_aktarmalar tablolarındaki bileşik (hesap_id, kullanici_id) FK'lerinin
         # hedef gösterebilmesi için (id, kullanici_id) çifti benzersiz tanımlanır.
         UniqueConstraint("id", "kullanici_id", name="uq_hesaplar_id_kullanici_id"),
         CheckConstraint("tur IN ('nakit', 'banka', 'kredi')", name="ck_hesaplar_tur"),
@@ -87,13 +91,20 @@ class Hesap(TabanModel):
     acilis_kurus: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     kullanici: Mapped["Kullanici"] = relationship(back_populates="hesaplar")
+    ice_aktarmalar: Mapped[list["IceAktarma"]] = relationship(
+        back_populates="hesap",
+        foreign_keys="[IceAktarma.hesap_id, IceAktarma.kullanici_id]",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        overlaps="ice_aktarmalar,kullanici",
+    )
     # Bileşik sahiplik FK'si üzerinden bağlı işlemler; hesap silinince işlemleri de silinir.
     islemler: Mapped[list["Islem"]] = relationship(
         back_populates="hesap",
         foreign_keys="[Islem.hesap_id, Islem.kullanici_id]",
         cascade="all, delete-orphan",
         passive_deletes=True,
-        overlaps="islemler,kullanici",
+        overlaps="ice_aktarma,islemler,kullanici",
     )
 
 
@@ -128,8 +139,73 @@ class Kategori(TabanModel):
     )
 
 
+class IceAktarma(TabanModel):
+    """Banka hesabı profiline yüklenen CSV veya Excel hesap dökümü kaydı."""
+
+    __tablename__ = "ice_aktarmalar"
+    __table_args__ = (
+        # islemler tablosundaki (ice_aktarma_id, hesap_id, kullanici_id) bileşik FK'sinin
+        # hedef gösterebilmesi için üçlü anahtar benzersiz tanımlanır.
+        UniqueConstraint(
+            "id",
+            "hesap_id",
+            "kullanici_id",
+            name="uq_ice_aktarmalar_id_hesap_kullanici",
+        ),
+        ForeignKeyConstraint(
+            ["hesap_id", "kullanici_id"],
+            ["hesaplar.id", "hesaplar.kullanici_id"],
+            ondelete="CASCADE",
+            name="fk_ice_aktarmalar_hesap_kullanici",
+        ),
+        CheckConstraint("bicim IN ('csv', 'xlsx')", name="ck_ice_aktarmalar_bicim"),
+        CheckConstraint(
+            "durum IN ('tamamlandi', 'hatali')",
+            name="ck_ice_aktarmalar_durum",
+        ),
+        Index("ix_ice_aktarmalar_hesap_sha256", "hesap_id", "dosya_sha256"),
+        Index("ix_ice_aktarmalar_kullanici_id", "kullanici_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    hesap_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    kullanici_id: Mapped[int] = mapped_column(
+        ForeignKey("kullanicilar.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    dosya_adi: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+        default="",
+        server_default="",
+    )
+    dosya_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    bicim: Mapped[str] = mapped_column(String(20), nullable=False)
+    durum: Mapped[str] = mapped_column(String(20), nullable=False)
+    olusturulma_zamani: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+    kullanici: Mapped["Kullanici"] = relationship(
+        back_populates="ice_aktarmalar",
+        foreign_keys=[kullanici_id],
+        overlaps="hesap,ice_aktarmalar",
+    )
+    hesap: Mapped["Hesap"] = relationship(
+        back_populates="ice_aktarmalar",
+        foreign_keys=[hesap_id, kullanici_id],
+        overlaps="ice_aktarmalar,kullanici",
+    )
+    # passive_deletes="all": bağlı işlemi olan aktarımın tek başına silinmesini
+    # veritabanındaki ON DELETE RESTRICT kuralına bırakır.
+    islemler: Mapped[list["Islem"]] = relationship(
+        back_populates="ice_aktarma",
+        foreign_keys="[Islem.ice_aktarma_id, Islem.hesap_id, Islem.kullanici_id]",
+        passive_deletes="all",
+        overlaps="hesap,islemler,kullanici",
+    )
+
+
 class Islem(TabanModel):
-    """Hesaba bağlı gelir veya gider hareketi."""
+    """Hesaba bağlı elle girilmiş veya dökümden aktarılmış gelir/gider hareketi."""
 
     __tablename__ = "islemler"
     __table_args__ = (
@@ -141,6 +217,14 @@ class Islem(TabanModel):
             ondelete="CASCADE",
             name="fk_islemler_hesap_kullanici",
         ),
+        # Aktarılan işlemin aynı hesap ve aynı kullanıcıya ait aktarıma bağlanmasını zorlar;
+        # bağlı işlemi olan bir aktarımın tek başına silinmesini ON DELETE RESTRICT engeller.
+        ForeignKeyConstraint(
+            ["ice_aktarma_id", "hesap_id", "kullanici_id"],
+            ["ice_aktarmalar.id", "ice_aktarmalar.hesap_id", "ice_aktarmalar.kullanici_id"],
+            ondelete="RESTRICT",
+            name="fk_islemler_ice_aktarma_hesap_kullanici",
+        ),
         # İşlem tutarı daima pozitif kuruş olmalıdır; yönü (gelir/gider) kategoriden gelir.
         CheckConstraint("tutar_kurus > 0", name="ck_islemler_tutar_kurus_pozitif"),
         # İşlem listesi ve aylık rapor sorgularını (kullanıcı + tarih aralığı) hızlandırır.
@@ -148,6 +232,8 @@ class Islem(TabanModel):
         # Hesap hareketleri ve bakiye sorgularını hızlandırır.
         Index("ix_islemler_hesap_tarih_id", "hesap_id", "tarih", "id"),
         Index("ix_islemler_kategori_id", "kategori_id"),
+        Index("ix_islemler_hesap_parmak_izi", "hesap_id", "satir_parmak_izi"),
+        Index("ix_islemler_ice_aktarma_id", "ice_aktarma_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -159,6 +245,16 @@ class Islem(TabanModel):
     kategori_id: Mapped[int] = mapped_column(
         ForeignKey("kategoriler.id", ondelete="RESTRICT"),
         nullable=False,
+    )
+    ice_aktarma_id: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        default=None,
+    )
+    satir_parmak_izi: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        default=None,
     )
     tutar_kurus: Mapped[int] = mapped_column(Integer, nullable=False)
     # SQLite'da ISO YYYY-MM-DD olarak tutulur; takvim doğruluğunu da korur.
@@ -173,12 +269,17 @@ class Islem(TabanModel):
     kullanici: Mapped["Kullanici"] = relationship(
         back_populates="islemler",
         foreign_keys=[kullanici_id],
-        overlaps="hesap,islemler",
+        overlaps="hesap,ice_aktarma,islemler",
     )
     hesap: Mapped["Hesap"] = relationship(
         back_populates="islemler",
         foreign_keys=[hesap_id, kullanici_id],
-        overlaps="islemler,kullanici",
+        overlaps="ice_aktarma,islemler,kullanici",
+    )
+    ice_aktarma: Mapped["IceAktarma | None"] = relationship(
+        back_populates="islemler",
+        foreign_keys=[ice_aktarma_id, hesap_id, kullanici_id],
+        overlaps="hesap,islemler,kullanici",
     )
     kategori: Mapped["Kategori"] = relationship(back_populates="islemler")
 

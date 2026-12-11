@@ -99,14 +99,20 @@ export function OzetSayfasi() {
             <Link to="/hesaplar" className="dugme ikincil">
               Hesapları yönet
             </Link>
+            <Link to="/islemler" className="dugme ikincil">
+              İşlemleri gör
+            </Link>
+            <Link to="/islemler/yeni" className="dugme birincil">
+              Elle işlem ekle
+            </Link>
           </div>
         </article>
 
         <article className="kart bos-durum">
           <h2>Sonraki adımlar hazırlanıyor</h2>
           <p>
-            İşlemler, banka hesap dökümü yükleme ve aylık bütçe doluluk çubukları sonraki
-            geliştirme adımlarında bu ekrana eklenecek.
+            Aylık gelir/gider toplamları ve bütçe doluluk çubukları sonraki
+            geliştirme adımında bu ekrana eklenecek.
           </p>
         </article>
       </div>

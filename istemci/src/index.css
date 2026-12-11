@@ -464,3 +464,250 @@ a:hover {
   margin-top: 0.9rem;
   font-size: 0.9rem;
 }
+
+.sayfa-basligi-satir {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.islemler-alani,
+.islem-form-alani {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.suzgec-izgara {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.9rem;
+}
+
+.suzgec-alt {
+  margin-top: 0.9rem;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.tablo-karti {
+  padding: 0;
+  overflow: hidden;
+}
+
+.tablo-sarici {
+  overflow-x: auto;
+}
+
+.islem-tablosu {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.93rem;
+}
+
+.islem-tablosu th,
+.islem-tablosu td {
+  padding: 0.8rem 1rem;
+  border-bottom: 1px solid var(--kenar);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.islem-tablosu th {
+  background: #f8faf8;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ikincil-metin);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.islem-tablosu tbody tr:hover {
+  background: #fafcfa;
+}
+
+.sag-hizali {
+  text-align: right !important;
+}
+
+.tur-rozeti.tur-gelir {
+  background: #e4f2eb;
+  color: #16593f;
+}
+
+.tur-rozeti.tur-gider {
+  background: #fdf2f2;
+  color: #9f2424;
+}
+
+.tutar-gelir {
+  font-weight: 700;
+  color: #16593f;
+  white-space: nowrap;
+}
+
+.tutar-gider {
+  font-weight: 700;
+  color: #9f2424;
+  white-space: nowrap;
+}
+
+.tablo-eylemler {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.sayfalama-cubugu {
+  padding: 0.9rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  background: #fafcfa;
+}
+
+.sayfalama-bilgi {
+  font-size: 0.88rem;
+  color: var(--ikincil-metin);
+}
+
+.sayfalama-dugmeler {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.islem-form-duzeni {
+  max-width: 38rem;
+}
+
+.form-sifir {
+  margin-top: 0;
+}
+
+.alan-baslik-satir {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.baglanti-dugme {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--birincil);
+  cursor: pointer;
+}
+
+.baglanti-dugme:hover {
+  color: var(--birincil-uzerinde);
+  text-decoration: underline;
+}
+
+.alan-hata {
+  margin: 0.1rem 0 0;
+  color: var(--hata-metin);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.hizli-kategori-kutu {
+  background: #f8faf8;
+  border: 1px solid var(--kenar);
+  border-radius: 0.6rem;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.hizli-kategori-kutu h3 {
+  margin: 0;
+  font-size: 0.96rem;
+}
+
+.hizli-kategori-satir {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 9rem;
+  gap: 0.75rem;
+}
+
+@media (max-width: 560px) {
+  .hizli-kategori-satir {
+    grid-template-columns: 1fr;
+  }
+}
+
+.dokum-alani {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.dokum-secenek-izgara {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 1rem;
+}
+
+.onay-satiri {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+
+.basari-kutu {
+  background: #effaf3;
+  border-color: #9ad1b2;
+}
+
+.basari-kutu h2 {
+  color: #16593f;
+}
+
+.onizleme-baslik {
+  padding: 1.1rem 1rem 0.9rem;
+  border-bottom: 1px solid var(--kenar);
+}
+
+.onizleme-baslik h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.satir-mukerrer {
+  opacity: 0.65;
+  background: #f6f7f6;
+}
+
+.tur-rozeti.tur-mukerrer {
+  background: #eceeed;
+  color: #4f6058;
+}
+
+.dokum-etiketi {
+  display: inline-block;
+  margin-left: 0.45rem;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  background: var(--rozet-arka);
+  color: #16593f;
+  font-size: 0.74rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.gecmis-tablo-sarici {
+  margin-top: 0.75rem;
+}

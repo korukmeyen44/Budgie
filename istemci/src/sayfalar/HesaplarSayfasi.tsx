@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
 import {
   hesapGuncelle,
   hesaplariGetir,
@@ -424,6 +425,15 @@ export function HesaplarSayfasi() {
                         Düzenle
                       </button>
 
+                      {hesap.tur === 'banka' && (
+                        <Link
+                          to={`/hesaplar/${hesap.id}/dokum-yukle`}
+                          className="dugme ikincil kucuk"
+                        >
+                          Döküm yükle
+                        </Link>
+                      )}
+
                       {onayBekliyor ? (
                         <>
                           <button
@@ -480,9 +490,35 @@ export function HesaplarSayfasi() {
               </dl>
               <p className="profil-notu">
                 {seciliHesap.tur === 'banka'
-                  ? 'Bu banka hesabı profili bir sonraki aşamada Excel ve CSV hesap dökümü yükleme hedefi olarak kullanılacaktır.'
-                  : 'Bu hesaba sonraki aşamada elle gelir ve gider işlemleri ekleyebileceksiniz.'}
+                  ? 'Bu banka hesabı profiline doğrudan Excel veya CSV hesap dökümü yükleyebilir ya da elle işlem ekleyebilirsiniz.'
+                  : 'Bu hesaba doğrudan elle gelir ve gider işlemleri ekleyebilir ve hareketlerini inceleyebilirsiniz.'}
               </p>
+              <div className="kart-alt-eylem">
+                {seciliHesap.tur === 'banka' && (
+                  <Link
+                    to={`/hesaplar/${seciliHesap.id}/dokum-yukle`}
+                    className="dugme birincil kucuk"
+                  >
+                    Hesap dökümü yükle
+                  </Link>
+                )}
+                <Link
+                  to={`/islemler?hesapId=${seciliHesap.id}`}
+                  className="dugme ikincil kucuk"
+                >
+                  İşlemleri gör
+                </Link>
+                <Link
+                  to={`/islemler/yeni?hesapId=${seciliHesap.id}`}
+                  className={
+                    seciliHesap.tur === 'banka'
+                      ? 'dugme ikincil kucuk'
+                      : 'dugme birincil kucuk'
+                  }
+                >
+                  Elle işlem ekle
+                </Link>
+              </div>
             </article>
           )}
         </div>

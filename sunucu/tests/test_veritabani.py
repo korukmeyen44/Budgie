@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.main import app
-from app.modeller import Butce, Hesap, Islem, Kategori, Kullanici
+from app.modeller import Butce, Hesap, IceAktarma, Islem, Kategori, Kullanici
 from app.veritabani import motor_olustur, veritabanini_olustur
 
 
@@ -55,15 +55,24 @@ def test_tablolar_indeksler_ve_foreign_keys_etkin(test_motoru, oturum: Session) 
         "kullanicilar",
         "hesaplar",
         "kategoriler",
+        "ice_aktarmalar",
         "islemler",
         "butceler",
     }
+
+    aktarma_indeksleri = {idx["name"] for idx in denetci.get_indexes("ice_aktarmalar")}
+    assert {
+        "ix_ice_aktarmalar_hesap_sha256",
+        "ix_ice_aktarmalar_kullanici_id",
+    }.issubset(aktarma_indeksleri)
 
     islem_indeksleri = {idx["name"] for idx in denetci.get_indexes("islemler")}
     assert {
         "ix_islemler_kullanici_tarih_id",
         "ix_islemler_hesap_tarih_id",
         "ix_islemler_kategori_id",
+        "ix_islemler_hesap_parmak_izi",
+        "ix_islemler_ice_aktarma_id",
     }.issubset(islem_indeksleri)
 
     butce_indeksleri = {idx["name"] for idx in denetci.get_indexes("butceler")}
@@ -311,6 +320,90 @@ def test_silme_davranislari_cascade_ve_restrict(oturum: Session) -> None:
     assert kat_islem_kaydi is not None
     oturum.delete(kat_islem_kaydi)
     oturum.commit()
+
+
+def test_ice_aktarma_bilesik_fk_ve_restrict(oturum: Session) -> None:
+    """Aktarımın hesap sahipliğini, RESTRICT silme korumasını ve hesap silmede CASCADE'i sınar."""
+    kullanici_a = _kullanici_ekle(oturum, "aktarma_a")
+    kullanici_b = _kullanici_ekle(oturum, "aktarma_b")
+    hesap_a = Hesap(kullanici_id=kullanici_a.id, ad="A Banka", tur="banka", acilis_kurus=0)
+    hesap_b = Hesap(kullanici_id=kullanici_b.id, ad="B Banka", tur="banka", acilis_kurus=0)
+    kategori = Kategori(kullanici_id=None, ad="Market", tur="gider")
+    oturum.add_all([hesap_a, hesap_b, kategori])
+    oturum.flush()
+
+    aktarma_a = IceAktarma(
+        hesap_id=hesap_a.id,
+        kullanici_id=kullanici_a.id,
+        dosya_adi="ornek.xlsx",
+        dosya_sha256="a" * 64,
+        bicim="xlsx",
+        durum="tamamlandi",
+        olusturulma_zamani=datetime(2026, 11, 1, 12, 0),
+    )
+    aktarma_b = IceAktarma(
+        hesap_id=hesap_b.id,
+        kullanici_id=kullanici_b.id,
+        dosya_adi="b.csv",
+        dosya_sha256="b" * 64,
+        bicim="csv",
+        durum="tamamlandi",
+        olusturulma_zamani=datetime(2026, 11, 1, 12, 0),
+    )
+    oturum.add_all([aktarma_a, aktarma_b])
+    oturum.commit()
+
+    kullanici_a_id = kullanici_a.id
+    hesap_a_id = hesap_a.id
+    kategori_id = kategori.id
+    aktarma_a_id = aktarma_a.id
+    aktarma_b_id = aktarma_b.id
+
+    # İşlem B'nin aktarımına A'nın hesabıyla bağlanamaz -> IntegrityError
+    oturum.add(
+        Islem(
+            kullanici_id=kullanici_a_id,
+            hesap_id=hesap_a_id,
+            kategori_id=kategori_id,
+            ice_aktarma_id=aktarma_b_id,
+            satir_parmak_izi="p" * 64,
+            tutar_kurus=1_000,
+            tarih=date(2026, 11, 2),
+            aciklama="Çapraz deneme",
+        )
+    )
+    with pytest.raises(IntegrityError):
+        oturum.commit()
+    oturum.rollback()
+
+    # Aynı kullanıcı ve hesaba bağlı aktarım işlemi başarıyla kaydedilir
+    islem = Islem(
+        kullanici_id=kullanici_a_id,
+        hesap_id=hesap_a_id,
+        kategori_id=kategori_id,
+        ice_aktarma_id=aktarma_a_id,
+        satir_parmak_izi="c" * 64,
+        tutar_kurus=1_500,
+        tarih=date(2026, 11, 3),
+        aciklama="Dökümden gelen",
+    )
+    oturum.add(islem)
+    oturum.commit()
+
+    islem_id = islem.id
+    aktarma_id = aktarma_a_id
+
+    # Bağlı işlemi varken aktarım tek başına silinemez (RESTRICT)
+    with pytest.raises(IntegrityError):
+        oturum.execute(delete(IceAktarma).where(IceAktarma.id == aktarma_id))
+        oturum.commit()
+    oturum.rollback()
+
+    # Bağlı işlem silindikten sonra aktarım silinebilir
+    oturum.execute(delete(Islem).where(Islem.id == islem_id))
+    oturum.execute(delete(IceAktarma).where(IceAktarma.id == aktarma_id))
+    oturum.commit()
+    assert oturum.get(IceAktarma, aktarma_id) is None
 
 
 def test_saglik_uc_noktasi() -> None:

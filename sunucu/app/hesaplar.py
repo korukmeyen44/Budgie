@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import Field, StrictInt, field_validator
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import and_, case, delete, func, select
 from sqlalchemy.orm import Session
 
 from .guvenlik import mevcut_kullanici
@@ -147,6 +147,14 @@ class HesapServisi:
 
     def sil(self, hesap_id: int) -> None:
         hesap = self.getir(hesap_id)
+        # SQLite'da hesaplar -> ice_aktarmalar (CASCADE) ile ice_aktarmalar -> islemler (RESTRICT)
+        # silme sırası çakışmasını önlemek için önce bağlı işlemler aynı transaction'da silinir.
+        self.oturum.execute(
+            delete(Islem).where(
+                Islem.hesap_id == hesap.id,
+                Islem.kullanici_id == self.kullanici_id,
+            )
+        )
         self.oturum.delete(hesap)
         self.oturum.commit()
 
