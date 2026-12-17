@@ -46,6 +46,16 @@ export function UygulamaYerlesimi() {
               >
                 Bütçeler
               </NavLink>
+              {kullanici?.rol === 'yonetici' && (
+                <NavLink
+                  to="/yonetim"
+                  className={({ isActive }) =>
+                    isActive ? 'gezinme-baglanti etkin' : 'gezinme-baglanti'
+                  }
+                >
+                  Yönetim
+                </NavLink>
+              )}
             </nav>
           </div>
 

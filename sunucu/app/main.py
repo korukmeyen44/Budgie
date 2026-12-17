@@ -17,6 +17,7 @@ from .kategoriler import router as kategoriler_router
 from .kimlik import router as kimlik_router
 from .raporlar import router as raporlar_router
 from .veritabani import veritabani_oturumu, veritabanini_olustur
+from .yonetim import router as yonetim_router
 
 
 @asynccontextmanager
@@ -43,6 +44,7 @@ app.include_router(kategoriler_router)
 app.include_router(islemler_router)
 app.include_router(butceler_router)
 app.include_router(raporlar_router)
+app.include_router(yonetim_router)
 
 
 class SaglikYaniti(BaseModel):

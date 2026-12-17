@@ -928,3 +928,21 @@ a:hover {
   font-size: 0.84rem;
   color: var(--ikincil-metin);
 }
+
+.yonetim-alani {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.metrik-alt {
+  font-size: 0.82rem;
+  color: var(--ikincil-metin);
+}
+
+.yonetim-gizlilik-notu {
+  background: #f3f7f4;
+  border-color: #c2d4c8;
+  font-size: 0.92rem;
+  color: #18241f;
+}

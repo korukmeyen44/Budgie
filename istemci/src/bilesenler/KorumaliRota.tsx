@@ -1,4 +1,4 @@
-import { Navigate, Outlet, useLocation } from 'react-router'
+import { Link, Navigate, Outlet, useLocation } from 'react-router'
 import { useOturum } from '../kancalar/useOturum'
 import type { Rol } from '../tipler/kimlik'
 
@@ -28,6 +28,11 @@ export function KorumaliRota({ izinliRoller }: KorumaliRotaOzellikleri) {
         <section className="kart hata-kutu" role="alert">
           <h1>Erişim yetkiniz yok</h1>
           <p>Bu sayfayı görüntülemek için gerekli role sahip değilsiniz.</p>
+          <div className="form-dugmeler">
+            <Link to="/" className="dugme ikincil">
+              Ana sayfaya dön
+            </Link>
+          </div>
         </section>
       </main>
     )
