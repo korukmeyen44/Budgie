@@ -3,6 +3,7 @@
 from datetime import date, datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -16,6 +17,15 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .veritabani import TabanModel
+
+
+def _ay_bicim_kosulu(sutun: str) -> str:
+    """SQLite üzerinde sütunun YYYY-AA biçiminde olmasını zorlayan CHECK ifadesi üretir."""
+    return (
+        f"length({sutun}) = 7 AND substr({sutun}, 5, 1) = '-' "
+        f"AND substr({sutun}, 1, 4) GLOB '[0-9][0-9][0-9][0-9]' "
+        f"AND substr({sutun}, 6, 2) IN ('01','02','03','04','05','06','07','08','09','10','11','12')"
+    )
 
 
 class Kullanici(TabanModel):
@@ -65,6 +75,13 @@ class Kullanici(TabanModel):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+    tekrarlayan_islemler: Mapped[list["TekrarlayanIslem"]] = relationship(
+        back_populates="kullanici",
+        foreign_keys="[TekrarlayanIslem.kullanici_id]",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        overlaps="hesap,tekrarlayan_islemler",
+    )
 
 
 class Hesap(TabanModel):
@@ -106,6 +123,13 @@ class Hesap(TabanModel):
         passive_deletes=True,
         overlaps="ice_aktarma,islemler,kullanici",
     )
+    tekrarlayan_islemler: Mapped[list["TekrarlayanIslem"]] = relationship(
+        back_populates="hesap",
+        foreign_keys="[TekrarlayanIslem.hesap_id, TekrarlayanIslem.kullanici_id]",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        overlaps="kullanici,tekrarlayan_islemler",
+    )
 
 
 class Kategori(TabanModel):
@@ -134,6 +158,10 @@ class Kategori(TabanModel):
         passive_deletes="all",
     )
     butceler: Mapped[list["Butce"]] = relationship(
+        back_populates="kategori",
+        passive_deletes="all",
+    )
+    tekrarlayan_islemler: Mapped[list["TekrarlayanIslem"]] = relationship(
         back_populates="kategori",
         passive_deletes="all",
     )
@@ -299,12 +327,7 @@ class Butce(TabanModel):
         ),
         CheckConstraint("sinir_kurus > 0", name="ck_butceler_sinir_kurus_pozitif"),
         # Ay değerinin 7 karakterli YYYY-AA biçiminde (yıl 4 rakam, ay 01–12) olmasını zorlar.
-        CheckConstraint(
-            "length(ay) = 7 AND substr(ay, 5, 1) = '-' "
-            "AND substr(ay, 1, 4) GLOB '[0-9][0-9][0-9][0-9]' "
-            "AND substr(ay, 6, 2) IN ('01','02','03','04','05','06','07','08','09','10','11','12')",
-            name="ck_butceler_ay_bicimi",
-        ),
+        CheckConstraint(_ay_bicim_kosulu("ay"), name="ck_butceler_ay_bicimi"),
         Index("ix_butceler_kullanici_ay", "kullanici_id", "ay"),
         Index("ix_butceler_kategori_id", "kategori_id"),
     )
@@ -323,3 +346,78 @@ class Butce(TabanModel):
 
     kullanici: Mapped["Kullanici"] = relationship(back_populates="butceler")
     kategori: Mapped["Kategori"] = relationship(back_populates="butceler")
+
+
+class TekrarlayanIslem(TabanModel):
+    """Kira, abonelik gibi aylık olarak kendiliğinden üretilen tekrarlayan işlem kuralı."""
+
+    __tablename__ = "tekrarlayan_islemler"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["hesap_id", "kullanici_id"],
+            ["hesaplar.id", "hesaplar.kullanici_id"],
+            ondelete="CASCADE",
+            name="fk_tekrarlayan_hesap_kullanici",
+        ),
+        CheckConstraint("tutar_kurus > 0", name="ck_tekrarlayan_tutar_pozitif"),
+        CheckConstraint("gun >= 1 AND gun <= 31", name="ck_tekrarlayan_gun_araligi"),
+        CheckConstraint(
+            _ay_bicim_kosulu("baslangic_ayi"),
+            name="ck_tekrarlayan_baslangic_ayi_bicimi",
+        ),
+        CheckConstraint(
+            f"bitis_ayi IS NULL OR ({_ay_bicim_kosulu('bitis_ayi')})",
+            name="ck_tekrarlayan_bitis_ayi_bicimi",
+        ),
+        CheckConstraint(
+            f"son_uretilen_ay IS NULL OR ({_ay_bicim_kosulu('son_uretilen_ay')})",
+            name="ck_tekrarlayan_son_uretilen_ay_bicimi",
+        ),
+        CheckConstraint(
+            "bitis_ayi IS NULL OR bitis_ayi >= baslangic_ayi",
+            name="ck_tekrarlayan_ay_sirasi",
+        ),
+        Index("ix_tekrarlayan_kullanici_etkin", "kullanici_id", "etkin"),
+        Index("ix_tekrarlayan_hesap_id", "hesap_id"),
+        Index("ix_tekrarlayan_kategori_id", "kategori_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kullanici_id: Mapped[int] = mapped_column(
+        ForeignKey("kullanicilar.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    hesap_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    kategori_id: Mapped[int] = mapped_column(
+        ForeignKey("kategoriler.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    tutar_kurus: Mapped[int] = mapped_column(Integer, nullable=False)
+    aciklama: Mapped[str] = mapped_column(
+        String(500),
+        nullable=False,
+        default="",
+        server_default="",
+    )
+    gun: Mapped[int] = mapped_column(Integer, nullable=False)
+    baslangic_ayi: Mapped[str] = mapped_column(String(7), nullable=False)
+    bitis_ayi: Mapped[str | None] = mapped_column(String(7), nullable=True, default=None)
+    son_uretilen_ay: Mapped[str | None] = mapped_column(String(7), nullable=True, default=None)
+    etkin: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default="1",
+    )
+
+    kullanici: Mapped["Kullanici"] = relationship(
+        back_populates="tekrarlayan_islemler",
+        foreign_keys=[kullanici_id],
+        overlaps="hesap,tekrarlayan_islemler",
+    )
+    hesap: Mapped["Hesap"] = relationship(
+        back_populates="tekrarlayan_islemler",
+        foreign_keys=[hesap_id, kullanici_id],
+        overlaps="kullanici,tekrarlayan_islemler",
+    )
+    kategori: Mapped["Kategori"] = relationship(back_populates="tekrarlayan_islemler")

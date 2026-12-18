@@ -343,6 +343,9 @@ def islemleri_listele(
     boyut: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> IslemListeYaniti:
     """Oturumdaki kullanıcının işlemlerini tarih sırasıyla ve süzgeçlerle listeler."""
+    from .tekrarlayan import TekrarlayanIslemServisi
+
+    TekrarlayanIslemServisi(servis.oturum, servis.kullanici_id).vadesi_gelenleri_uret()
     return servis.listele(
         baslangic=baslangic,
         bitis=bitis,

@@ -46,6 +46,14 @@ export function UygulamaYerlesimi() {
               >
                 Bütçeler
               </NavLink>
+              <NavLink
+                to="/tekrarlayan"
+                className={({ isActive }) =>
+                  isActive ? 'gezinme-baglanti etkin' : 'gezinme-baglanti'
+                }
+              >
+                Tekrarlayan
+              </NavLink>
               {kullanici?.rol === 'yonetici' && (
                 <NavLink
                   to="/yonetim"

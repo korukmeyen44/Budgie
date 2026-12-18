@@ -209,4 +209,7 @@ def aylik_rapor_getir(
     ay: Annotated[str, Query()],
 ) -> AylikRaporCiktisi:
     """Seçili ay için toplam gelir, gider, net tutar, kategori harcamaları ve bütçe durumlarını döndürür."""
+    from .tekrarlayan import TekrarlayanIslemServisi
+
+    TekrarlayanIslemServisi(servis.oturum, servis.kullanici_id).vadesi_gelenleri_uret()
     return servis.aylik_ozet(ay)

@@ -81,6 +81,7 @@ a:hover {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  flex-wrap: wrap;
 }
 
 .gezinme-baglanti {
@@ -952,4 +953,19 @@ a:hover {
   border-color: #c2d4c8;
   font-size: 0.92rem;
   color: #18241f;
+}
+
+.onay-satiri {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.92rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.onay-satiri input[type='checkbox'] {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
 }

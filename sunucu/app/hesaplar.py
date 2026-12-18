@@ -172,6 +172,9 @@ def hesaplari_listele(
     servis: Annotated[HesapServisi, Depends(hesap_servisi_getir)],
 ) -> list[HesapCiktisi]:
     """Oturumdaki kullanıcının hesaplarını güncel bakiyeleriyle listeler."""
+    from .tekrarlayan import TekrarlayanIslemServisi
+
+    TekrarlayanIslemServisi(servis.oturum, servis.kullanici_id).vadesi_gelenleri_uret()
     return servis.listele()
 
 
