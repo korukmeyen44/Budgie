@@ -102,6 +102,12 @@ a:hover {
   align-items: center;
   gap: 0.5rem;
   font-size: 0.95rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.kullanici-etiketi:hover {
+  color: var(--birincil);
 }
 
 .rol-rozeti {
@@ -968,4 +974,8 @@ a:hover {
   width: 1rem;
   height: 1rem;
   margin: 0;
+}
+
+.tehlike-alani {
+  border-color: var(--hata-kenar);
 }

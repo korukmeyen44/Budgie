@@ -1,9 +1,13 @@
+from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
+import math
+import threading
+import time
 from typing import Annotated, Any
 
 import bcrypt
 import jwt
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -108,3 +112,47 @@ def rol_gerektir(*izinli_roller: str):
         return kullanici
 
     return denetle
+
+
+class HizSinirlayici:
+    """Kayan zaman penceresi (sliding window) tabanlı bellek içi hız sınırlayıcı."""
+
+    def __init__(self) -> None:
+        self._kilit = threading.Lock()
+        self._kayitlar: dict[str, deque[float]] = defaultdict(deque)
+
+    def kontrol_et(
+        self,
+        anahtar: str,
+        sinir: int,
+        pencere_saniye: int,
+    ) -> tuple[bool, int]:
+        """İsteğe izin verilip verilmediğini ve reddedilirse Retry-After süresini döndürür."""
+        simdi = time.monotonic()
+        sinir_zamani = simdi - pencere_saniye
+        with self._kilit:
+            kuyruk = self._kayitlar[anahtar]
+            while kuyruk and kuyruk[0] <= sinir_zamani:
+                kuyruk.popleft()
+
+            if len(kuyruk) >= sinir:
+                kalan = max(1, math.ceil(pencere_saniye - (simdi - kuyruk[0])))
+                return False, kalan
+
+            kuyruk.append(simdi)
+            return True, 0
+
+    def sifirla(self) -> None:
+        """Tüm kayıtlı hız sınırlama sayaçlarını temizler."""
+        with self._kilit:
+            self._kayitlar.clear()
+
+
+giris_hiz_sinirlayici = HizSinirlayici()
+
+
+def istemci_ip_al(istek: Request) -> str:
+    """Doğrudan TCP eşinden istemci IP adresini alır; sahte başlıkları güvenmez."""
+    if istek.client is not None and istek.client.host:
+        return istek.client.host
+    return "bilinmiyor"

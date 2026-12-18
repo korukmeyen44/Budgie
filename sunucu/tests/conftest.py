@@ -13,8 +13,17 @@ os.environ.setdefault(
     "test-budgie-gizli-anahtar-en-az-32-karakter-0123",
 )
 
+from app.guvenlik import giris_hiz_sinirlayici  # noqa: E402
 from app.main import app  # noqa: E402
 from app.veritabani import motor_olustur, veritabani_oturumu, veritabanini_olustur  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def hiz_sinirlayici_sifirla() -> Iterator[None]:
+    """Her testten önce ve sonra bellek içi giriş hız sınırlayıcısını sıfırlar."""
+    giris_hiz_sinirlayici.sifirla()
+    yield
+    giris_hiz_sinirlayici.sifirla()
 
 
 @pytest.fixture()

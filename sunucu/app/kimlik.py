@@ -1,19 +1,30 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from .ayarlar import ayarlar
 from .guvenlik import (
     erisim_belirteci_olustur,
+    giris_hiz_sinirlayici,
+    istemci_ip_al,
     mevcut_kullanici,
     sifre_dogrula,
     sifre_ozetle,
 )
-from .modeller import Kullanici
+from .modeller import (
+    Butce,
+    Hesap,
+    IceAktarma,
+    Islem,
+    Kategori,
+    Kullanici,
+    TekrarlayanIslem,
+)
 from .semalar import CamelModel
 from .veritabani import veritabani_oturumu
 
@@ -89,10 +100,23 @@ def kayit_ol(
 
 @router.post("/token", response_model=TokenYaniti)
 def giris_yap(
+    istek: Request,
     form: Annotated[OAuth2PasswordRequestForm, Depends()],
     oturum: Annotated[Session, Depends(veritabani_oturumu)],
 ) -> TokenYaniti:
     """Kullanıcı adı ve şifreyi doğrulayıp JWT erişim belirteci döndürür."""
+    izinli, kalan_saniye = giris_hiz_sinirlayici.kontrol_et(
+        istemci_ip_al(istek),
+        ayarlar.giris_hiz_siniri,
+        ayarlar.giris_hiz_pencere_saniye,
+    )
+    if not izinli:
+        raise HTTPException(
+            status_code=429,
+            detail="Çok fazla giriş denemesi. Lütfen biraz bekleyip tekrar deneyin.",
+            headers={"Retry-After": str(kalan_saniye)},
+        )
+
     kullanici_adi = form.username.strip()
     kullanici = oturum.scalar(
         select(Kullanici).where(Kullanici.kullanici_adi == kullanici_adi)
@@ -114,3 +138,32 @@ def mevcut_kullanici_bilgisi(
 ) -> KullaniciCiktisi:
     """Geçerli oturumdaki kullanıcının temel bilgilerini döndürür."""
     return KullaniciCiktisi.model_validate(kullanici)
+
+
+@router.delete("/ben", status_code=204)
+def hesabimi_sil(
+    kullanici: Annotated[Kullanici, Depends(mevcut_kullanici)],
+    oturum: Annotated[Session, Depends(veritabani_oturumu)],
+) -> Response:
+    """Oturumdaki kullanıcıyı ve kullanıcıya ait tüm finansal verileri kalıcı olarak siler."""
+    if kullanici.rol == "yonetici":
+        yonetici_sayisi = (
+            oturum.scalar(
+                select(func.count()).select_from(Kullanici).where(Kullanici.rol == "yonetici")
+            )
+            or 0
+        )
+        if yonetici_sayisi <= 1:
+            raise HTTPException(
+                status_code=409,
+                detail="Sistemdeki son yönetici hesabı silinemez.",
+            )
+
+    # SQLite üzerinde ON DELETE RESTRICT kurallarına takılmamak için tüm alt veriler
+    # bağımlılık sırasıyla tek transaction içinde silinir; ortak varsayılan kategorilere dokunulmaz.
+    for tablo in (Islem, Butce, TekrarlayanIslem, IceAktarma, Hesap, Kategori):
+        oturum.execute(delete(tablo).where(tablo.kullanici_id == kullanici.id))
+
+    oturum.execute(delete(Kullanici).where(Kullanici.id == kullanici.id))
+    oturum.commit()
+    return Response(status_code=204)

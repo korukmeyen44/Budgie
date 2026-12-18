@@ -10,6 +10,7 @@ import { IslemFormuSayfasi } from './sayfalar/IslemFormuSayfasi'
 import { IslemlerSayfasi } from './sayfalar/IslemlerSayfasi'
 import { KayitSayfasi } from './sayfalar/KayitSayfasi'
 import { OzetSayfasi } from './sayfalar/OzetSayfasi'
+import { ProfilSayfasi } from './sayfalar/ProfilSayfasi'
 import { TekrarlayanSayfasi } from './sayfalar/TekrarlayanSayfasi'
 import { YonetimPaneli } from './sayfalar/YonetimPaneli'
 
@@ -33,6 +34,7 @@ export default function App() {
             <Route path="/islemler/:id" element={<IslemFormuSayfasi />} />
             <Route path="/butceler" element={<ButcelerSayfasi />} />
             <Route path="/tekrarlayan" element={<TekrarlayanSayfasi />} />
+            <Route path="/profil" element={<ProfilSayfasi />} />
             <Route element={<KorumaliRota izinliRoller={['yonetici']} />}>
               <Route path="/yonetim" element={<YonetimPaneli />} />
             </Route>

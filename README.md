@@ -62,6 +62,14 @@ npm run build
 
 ## Ek özellikler (E1–E5)
 
+### E1 — Güvenlik sertleştirme
+
+- **Tehdit modeli:** [docs/tehdit-modeli.md](docs/tehdit-modeli.md) dosyasında STRIDE tabanlı tehdit ve önlem matrisi yer alır.
+- **Giriş hız sınırlama:** `POST /auth/token` IP bazlı kayan pencere sınırlaması uygular (`GIRIS_HIZ_SINIRI`, `GIRIS_HIZ_PENCERE_SANIYE`; aşılınca HTTP `429` + `Retry-After`).
+- **Güvenlik başlıkları:** Tüm yanıtlarda `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Content-Security-Policy` (`/docs`, `/redoc`, `/openapi.json` hariç) ve `/auth/*` yollarında `Cache-Control: no-store` döndürülür.
+- **Hesap ve veri silme:** `DELETE /auth/ben` (arayüzde sağ üstteki kullanıcı adına tıklayarak açılan **Profilim** ekranı) kullanıcıya ait tüm verileri tek transaction içinde siler.
+- Doğrulama: `sunucu/` altında `pytest tests/test_guvenlik.py` komutunu çalıştırın.
+
 ### E3 — SQL ile toplama ve bütçe tekilliği
 
 - `GET /raporlar/aylik` uç noktası (`RaporServisi.aylik_ozet`), aylık gelir/gider toplamlarını, kategori harcamalarını ve bütçe doluluklarını `func.sum` ve `group_by` kullanarak tek SQL sorgusunda hesaplar.

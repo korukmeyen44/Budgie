@@ -22,6 +22,8 @@ class Ayarlar(BaseSettings):
     secret_key: str = Field(min_length=32)
     jwt_algoritma: str = "HS256"
     erisim_belirteci_dakika: int = Field(default=60, ge=1)
+    giris_hiz_siniri: int = Field(default=10, ge=1)
+    giris_hiz_pencere_saniye: int = Field(default=60, ge=1)
     cors_kokenleri: str = (
         "http://localhost:5173,http://127.0.0.1:5173,"
         "http://localhost:4173,http://127.0.0.1:4173"

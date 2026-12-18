@@ -69,12 +69,12 @@ export function UygulamaYerlesimi() {
 
           {kullanici && (
             <div className="ust-sag">
-              <span className="kullanici-etiketi">
+              <Link to="/profil" className="kullanici-etiketi" title="Profil ve hesap ayarları">
                 <strong>{kullanici.kullaniciAdi}</strong>
                 <span className="rol-rozeti">
                   {kullanici.rol === 'yonetici' ? 'Yönetici' : 'Kullanıcı'}
                 </span>
-              </span>
+              </Link>
               <button type="button" className="dugme ikincil" onClick={cikisYap}>
                 Çıkış yap
               </button>

@@ -32,3 +32,10 @@ export function mevcutKullaniciGetir(belirtec: string): Promise<Kullanici> {
     belirtec,
   })
 }
+
+export function hesabimiSil(belirtec: string): Promise<void> {
+  return istekGonder<void>('/auth/ben', {
+    method: 'DELETE',
+    belirtec,
+  })
+}

@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -29,6 +29,31 @@ async def yasam_dongusu(_uygulama: FastAPI):
 
 
 app = FastAPI(title="Budgie", lifespan=yasam_dongusu)
+
+_BELGE_YOLLARI = ("/docs", "/redoc", "/openapi.json")
+
+
+@app.middleware("http")
+async def guvenlik_basliklari_ekle(istek: Request, sonraki):
+    """Tüm yanıtlara güvenlik başlıkları ekler (CORSMiddleware en dış katman olarak korunur)."""
+    yanit = await sonraki(istek)
+    yanit.headers.setdefault("X-Content-Type-Options", "nosniff")
+    yanit.headers.setdefault("X-Frame-Options", "DENY")
+    yanit.headers.setdefault("Referrer-Policy", "no-referrer")
+    yanit.headers.setdefault(
+        "Permissions-Policy",
+        "camera=(), microphone=(), geolocation=()",
+    )
+    yanit.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    if istek.url.path not in _BELGE_YOLLARI:
+        yanit.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'none'; frame-ancestors 'none'",
+        )
+    if istek.url.path.startswith("/auth/"):
+        yanit.headers.setdefault("Cache-Control", "no-store")
+    return yanit
+
 
 app.add_middleware(
     CORSMiddleware,
