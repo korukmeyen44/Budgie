@@ -2,7 +2,7 @@ from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from .guvenlik import mevcut_kullanici
@@ -93,74 +93,93 @@ class RaporServisi:
         baslangic, bitis_haric = ay_araligi_coz(ay)
 
         satirlar = self.oturum.execute(
-            select(Islem.tutar_kurus, Kategori.id, Kategori.ad, Kategori.tur)
-            .join(Kategori, Kategori.id == Islem.kategori_id)
-            .where(
-                Islem.kullanici_id == self.kullanici_id,
-                Islem.tarih >= baslangic,
-                Islem.tarih < bitis_haric,
+            select(
+                Kategori.id.label("kategori_id"),
+                Kategori.ad.label("kategori_ad"),
+                Kategori.tur.label("kategori_tur"),
+                func.coalesce(func.sum(Islem.tutar_kurus), 0).label("toplam_kurus"),
+                func.count(Islem.id).label("islem_sayisi"),
+                Butce.id.label("butce_id"),
+                Butce.sinir_kurus.label("sinir_kurus"),
+            )
+            .outerjoin(
+                Islem,
+                and_(
+                    Islem.kategori_id == Kategori.id,
+                    Islem.kullanici_id == self.kullanici_id,
+                    Islem.tarih >= baslangic,
+                    Islem.tarih < bitis_haric,
+                ),
+            )
+            .outerjoin(
+                Butce,
+                and_(
+                    Butce.kategori_id == Kategori.id,
+                    Butce.kullanici_id == self.kullanici_id,
+                    Butce.ay == ay,
+                ),
+            )
+            .where(or_(Islem.id.is_not(None), Butce.id.is_not(None)))
+            .group_by(
+                Kategori.id,
+                Kategori.ad,
+                Kategori.tur,
+                Butce.id,
+                Butce.sinir_kurus,
             )
         ).all()
 
         toplam_gelir = 0
         toplam_gider = 0
-        islem_sayisi = 0
-        kategori_toplamlari: dict[int, tuple[str, int, int]] = {}
+        toplam_islem_sayisi = 0
+        kategori_harcamalari: list[KategoriHarcamaCiktisi] = []
+        butce_durumlari: list[ButceDurumuCiktisi] = []
 
-        for tutar_kurus, kategori_id, kategori_ad, kategori_tur in satirlar:
-            islem_sayisi += 1
+        for (
+            kategori_id,
+            kategori_ad,
+            kategori_tur,
+            toplam_kurus,
+            kategori_islem_sayisi,
+            butce_id,
+            sinir_kurus,
+        ) in satirlar:
+            tutar = int(toplam_kurus)
+            adet = int(kategori_islem_sayisi)
+            toplam_islem_sayisi += adet
+
             if kategori_tur == "gelir":
-                toplam_gelir += tutar_kurus
+                toplam_gelir += tutar
             else:
-                toplam_gider += tutar_kurus
-                mevcut_ad, mevcut_toplam, mevcut_adet = kategori_toplamlari.get(
-                    kategori_id,
-                    (kategori_ad, 0, 0),
-                )
-                kategori_toplamlari[kategori_id] = (
-                    mevcut_ad,
-                    mevcut_toplam + tutar_kurus,
-                    mevcut_adet + 1,
+                toplam_gider += tutar
+                if adet > 0:
+                    kategori_harcamalari.append(
+                        KategoriHarcamaCiktisi(
+                            kategori_id=kategori_id,
+                            kategori_ad=kategori_ad,
+                            toplam_kurus=tutar,
+                            islem_sayisi=adet,
+                        )
+                    )
+
+            if butce_id is not None and sinir_kurus is not None:
+                yuzde, durum = butce_doluluk_durumu(tutar, sinir_kurus)
+                butce_durumlari.append(
+                    ButceDurumuCiktisi(
+                        butce_id=butce_id,
+                        kategori_id=kategori_id,
+                        kategori_ad=kategori_ad,
+                        sinir_kurus=sinir_kurus,
+                        harcanan_kurus=tutar,
+                        kalan_kurus=sinir_kurus - tutar,
+                        doluluk_yuzdesi=yuzde,
+                        durum=durum,
+                    )
                 )
 
-        kategori_harcamalari = [
-            KategoriHarcamaCiktisi(
-                kategori_id=kategori_id,
-                kategori_ad=kategori_ad,
-                toplam_kurus=toplam_kurus,
-                islem_sayisi=adet,
-            )
-            for kategori_id, (kategori_ad, toplam_kurus, adet) in kategori_toplamlari.items()
-        ]
         kategori_harcamalari.sort(
             key=lambda k: (-k.toplam_kurus, k.kategori_ad.casefold(), k.kategori_id)
         )
-
-        butce_satirlari = self.oturum.execute(
-            select(Butce, Kategori.ad)
-            .join(Kategori, Kategori.id == Butce.kategori_id)
-            .where(
-                Butce.kullanici_id == self.kullanici_id,
-                Butce.ay == ay,
-            )
-        ).all()
-
-        butce_durumlari: list[ButceDurumuCiktisi] = []
-        for butce, kategori_ad in butce_satirlari:
-            harcanan = kategori_toplamlari.get(butce.kategori_id, (kategori_ad, 0, 0))[1]
-            yuzde, durum = butce_doluluk_durumu(harcanan, butce.sinir_kurus)
-            butce_durumlari.append(
-                ButceDurumuCiktisi(
-                    butce_id=butce.id,
-                    kategori_id=butce.kategori_id,
-                    kategori_ad=kategori_ad,
-                    sinir_kurus=butce.sinir_kurus,
-                    harcanan_kurus=harcanan,
-                    kalan_kurus=butce.sinir_kurus - harcanan,
-                    doluluk_yuzdesi=yuzde,
-                    durum=durum,
-                )
-            )
         butce_durumlari.sort(
             key=lambda b: (-b.doluluk_yuzdesi, b.kategori_ad.casefold(), b.butce_id)
         )
@@ -170,7 +189,7 @@ class RaporServisi:
             toplam_gelir_kurus=toplam_gelir,
             toplam_gider_kurus=toplam_gider,
             net_kurus=toplam_gelir - toplam_gider,
-            islem_sayisi=islem_sayisi,
+            islem_sayisi=toplam_islem_sayisi,
             kategori_harcamalari=kategori_harcamalari,
             butce_durumlari=butce_durumlari,
         )

@@ -1,5 +1,5 @@
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import Engine, func, inspect, select
 from sqlalchemy.orm import Session
 
 from app.modeller import Butce, Kategori
@@ -366,3 +366,52 @@ def test_butce_uc_noktalari_kimliksiz_401(api_istemcisi: TestClient) -> None:
     assert api_istemcisi.get("/butceler/1").status_code == 401
     assert api_istemcisi.put("/butceler/1", json={"sinirKurus": 20_000}).status_code == 401
     assert api_istemcisi.delete("/butceler/1").status_code == 401
+
+
+def test_butce_bilesik_unique_constraint_ve_integrity_error_409_e3(
+    api_istemcisi: TestClient,
+    api_oturumu: Session,
+    izole_motor: Engine,
+    monkeypatch,
+) -> None:
+    """E3: Bileşik UniqueConstraint veritabanında vardır ve yarış durumunda IntegrityError 409 döner."""
+    kisitlar = {
+        k["name"]: k["column_names"]
+        for k in inspect(izole_motor).get_unique_constraints("butceler")
+    }
+    assert kisitlar.get("uq_butceler_kullanici_kategori_ay") == [
+        "kullanici_id",
+        "kategori_id",
+        "ay",
+    ]
+
+    _, baslik = _kullanici_kaydet_ve_belirtec_al(api_istemcisi, "e3_butce_yarisi")
+    market = Kategori(kullanici_id=None, ad="Market", tur="gider")
+    api_oturumu.add(market)
+    api_oturumu.commit()
+
+    ilk = api_istemcisi.post(
+        "/butceler",
+        json={"kategoriId": market.id, "ay": "2026-11", "sinirKurus": 50_000},
+        headers=baslik,
+    )
+    assert ilk.status_code == 201
+
+    # Uygulama içi ön kontrol atlandığında bile SQLite UniqueConstraint 409 üretmelidir.
+    orijinal_scalar = Session.scalar
+
+    def on_kontrolu_atla(self: Session, statement, *args, **kwargs):
+        sql_metin = str(statement)
+        if "FROM butceler" in sql_metin and "butceler.kategori_id" in sql_metin:
+            return None
+        return orijinal_scalar(self, statement, *args, **kwargs)
+
+    monkeypatch.setattr(Session, "scalar", on_kontrolu_atla)
+
+    ikinci = api_istemcisi.post(
+        "/butceler",
+        json={"kategoriId": market.id, "ay": "2026-11", "sinirKurus": 75_000},
+        headers=baslik,
+    )
+    assert ikinci.status_code == 409
+    assert ikinci.json()["detail"] == "Bu kategori ve ay için zaten bir bütçe tanımlı."

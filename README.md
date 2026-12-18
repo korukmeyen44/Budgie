@@ -59,3 +59,11 @@ npm run typecheck
 npm run lint
 npm run build
 ```
+
+## Ek özellikler (E1–E5)
+
+### E3 — SQL ile toplama ve bütçe tekilliği
+
+- `GET /raporlar/aylik` uç noktası (`RaporServisi.aylik_ozet`), aylık gelir/gider toplamlarını, kategori harcamalarını ve bütçe doluluklarını `func.sum` ve `group_by` kullanarak tek SQL sorgusunda hesaplar.
+- `butceler` tablosu `(kullanici_id, kategori_id, ay)` üzerinde `uq_butceler_kullanici_kategori_ay` bileşik `UniqueConstraint` taşır ve veritabanı çakışmasında HTTP `409` döndürür.
+- Doğrulama: `sunucu/` altında `pytest -k "tek_sql or unique_constraint"` komutunu çalıştırın.

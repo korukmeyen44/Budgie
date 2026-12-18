@@ -1,7 +1,9 @@
 from fastapi.testclient import TestClient
+from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session
 
 from app.modeller import Kategori
+from app.raporlar import RaporServisi
 
 
 def _kullanici_kaydet_ve_belirtec_al(
@@ -251,3 +253,77 @@ def test_aylik_ozet_elle_ve_dokumden_gelen_tum_hesaplari_dahil_eder_ao_05(
 def test_aylik_ozet_kimliksiz_401(api_istemcisi: TestClient) -> None:
     """O2: Kimliksiz aylık rapor isteği 401 döndürür."""
     assert api_istemcisi.get("/raporlar/aylik?ay=2026-11").status_code == 401
+
+
+def test_aylik_ozet_tek_sql_sorgusu_ile_toplar_e3(
+    api_istemcisi: TestClient,
+    api_oturumu: Session,
+    izole_motor: Engine,
+) -> None:
+    """E3: Aylık özet func.sum ve group_by ile tek SQL sorgusunda hesaplanır."""
+    kullanici_a_id, baslik_a = _kullanici_kaydet_ve_belirtec_al(api_istemcisi, "e3_a")
+    _, baslik_b = _kullanici_kaydet_ve_belirtec_al(api_istemcisi, "e3_b")
+
+    kat_maas = Kategori(kullanici_id=None, ad="Maaş", tur="gelir")
+    kat_market = Kategori(kullanici_id=None, ad="Market", tur="gider")
+    kat_kira = Kategori(kullanici_id=None, ad="Kira", tur="gider")
+    kat_bos = Kategori(kullanici_id=None, ad="Sağlık", tur="gider")
+    api_oturumu.add_all([kat_maas, kat_market, kat_kira, kat_bos])
+    api_oturumu.commit()
+
+    hesap_a = _hesap_ac(api_istemcisi, baslik_a, "Hesap A")
+    hesap_b = _hesap_ac(api_istemcisi, baslik_b, "Hesap B")
+
+    _islem_ekle(api_istemcisi, baslik_a, hesap_a["id"], kat_maas.id, 150_000, "2026-11-01")
+    _islem_ekle(api_istemcisi, baslik_a, hesap_a["id"], kat_market.id, 25_000, "2026-11-05")
+    _islem_ekle(api_istemcisi, baslik_a, hesap_a["id"], kat_market.id, 15_000, "2026-11-12")
+    _islem_ekle(api_istemcisi, baslik_b, hesap_b["id"], kat_market.id, 99_900, "2026-11-10")
+
+    assert (
+        api_istemcisi.post(
+            "/butceler",
+            json={"kategoriId": kat_market.id, "ay": "2026-11", "sinirKurus": 50_000},
+            headers=baslik_a,
+        ).status_code
+        == 201
+    )
+    assert (
+        api_istemcisi.post(
+            "/butceler",
+            json={"kategoriId": kat_kira.id, "ay": "2026-11", "sinirKurus": 100_000},
+            headers=baslik_a,
+        ).status_code
+        == 201
+    )
+
+    calisan_sorgular: list[str] = []
+
+    def sorgu_kaydet(_conn, _cursor, statement, _parameters, _context, _executemany) -> None:
+        calisan_sorgular.append(statement)
+
+    api_oturumu.expire_all()
+    event.listen(izole_motor, "before_cursor_execute", sorgu_kaydet)
+    try:
+        ozet = RaporServisi(api_oturumu, kullanici_a_id).aylik_ozet("2026-11")
+    finally:
+        event.remove(izole_motor, "before_cursor_execute", sorgu_kaydet)
+
+    assert len(calisan_sorgular) == 1
+    sql_ust = calisan_sorgular[0].upper()
+    assert "SUM(" in sql_ust
+    assert "GROUP BY" in sql_ust
+
+    assert ozet.toplam_gelir_kurus == 150_000
+    assert ozet.toplam_gider_kurus == 40_000
+    assert ozet.net_kurus == 110_000
+    assert ozet.islem_sayisi == 3
+    assert [(k.kategori_ad, k.toplam_kurus, k.islem_sayisi) for k in ozet.kategori_harcamalari] == [
+        ("Market", 40_000, 2)
+    ]
+    assert [
+        (b.kategori_ad, b.harcanan_kurus, b.sinir_kurus, b.doluluk_yuzdesi, b.durum)
+        for b in ozet.butce_durumlari
+    ] == [
+        ("Market", 40_000, 50_000, 80, "uyari"),
+        ("Kira", 0, 100_000, 0, "normal"),
+    ]
