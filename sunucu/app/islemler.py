@@ -1,3 +1,5 @@
+import csv
+import io
 import re
 from datetime import date, datetime
 from typing import Annotated
@@ -15,6 +17,19 @@ from .semalar import CamelModel
 from .veritabani import veritabani_oturumu
 
 _ISO_TARIH_DESENI = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_CSV_FORMUL_ONEKLERI = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _csv_hucre_guvenli(deger: str) -> str:
+    """Elektronik tablo uygulamalarında formül enjeksiyonunu önlemek için baştaki tetikleyicileri etkisizleştirir."""
+    if deger.startswith(_CSV_FORMUL_ONEKLERI):
+        return f"'{deger}"
+    return deger
+
+
+def _kurus_tr_metin(kurus: int) -> str:
+    """Tam sayı kuruş tutarını Türkçe ondalık biçimine (ör. 125,50) çevirir."""
+    return f"{kurus // 100},{kurus % 100:02d}"
 
 router = APIRouter(prefix="/islemler", tags=["islemler"])
 
@@ -263,6 +278,50 @@ class IslemServisi:
         self.oturum.delete(islem)
         self.oturum.commit()
 
+    def disa_aktar_csv(
+        self,
+        baslangic: date | None = None,
+        bitis: date | None = None,
+        hesap_id: int | None = None,
+        kategori_id: int | None = None,
+        tur: KategoriTuru | None = None,
+    ) -> str:
+        """Seçili süzgeçlere uyan işlemleri UTF-8 BOM'lu CSV metni olarak döndürür."""
+        if baslangic is not None and bitis is not None and baslangic > bitis:
+            raise HTTPException(
+                status_code=422,
+                detail="Başlangıç tarihi bitiş tarihinden büyük olamaz.",
+            )
+
+        kosullar = self._suzgec_kosullari(
+            baslangic=baslangic,
+            bitis=bitis,
+            hesap_id=hesap_id,
+            kategori_id=kategori_id,
+            tur=tur,
+        )
+        satirlar = self.oturum.execute(
+            self._detay_sorgusu()
+            .where(*kosullar)
+            .order_by(Islem.tarih.desc(), Islem.id.desc())
+        ).all()
+
+        tampon = io.StringIO(newline="")
+        yazici = csv.writer(tampon)
+        yazici.writerow(["tarih", "tur", "tutar", "kategori", "hesap", "aciklama"])
+        for islem, hesap_ad, kategori_ad, kategori_tur in satirlar:
+            yazici.writerow(
+                [
+                    islem.tarih.isoformat(),
+                    kategori_tur,
+                    _kurus_tr_metin(islem.tutar_kurus),
+                    _csv_hucre_guvenli(kategori_ad),
+                    _csv_hucre_guvenli(hesap_ad),
+                    _csv_hucre_guvenli(islem.aciklama),
+                ]
+            )
+        return "\ufeff" + tampon.getvalue()
+
 
 def islem_servisi_getir(
     oturum: Annotated[Session, Depends(veritabani_oturumu)],
@@ -302,6 +361,30 @@ def islem_olustur(
 ) -> IslemCiktisi:
     """Kullanıcının erişebildiği hesap ve kategoriyle yeni işlem kaydeder."""
     return servis.olustur(girdi)
+
+
+@router.get("/disa-aktar")
+def islemleri_disa_aktar_csv(
+    servis: Annotated[IslemServisi, Depends(islem_servisi_getir)],
+    baslangic: Annotated[date | None, Query()] = None,
+    bitis: Annotated[date | None, Query()] = None,
+    hesap_id: Annotated[int | None, Query(alias="hesapId", gt=0)] = None,
+    kategori_id: Annotated[int | None, Query(alias="kategoriId", gt=0)] = None,
+    tur: Annotated[KategoriTuru | None, Query()] = None,
+) -> Response:
+    """Süzülen işlemleri CSV dosyası (text/csv) olarak dışa aktarır."""
+    csv_metni = servis.disa_aktar_csv(
+        baslangic=baslangic,
+        bitis=bitis,
+        hesap_id=hesap_id,
+        kategori_id=kategori_id,
+        tur=tur,
+    )
+    return Response(
+        content=csv_metni,
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="budgie-islemler.csv"'},
+    )
 
 
 @router.get("/{islem_id}", response_model=IslemCiktisi)

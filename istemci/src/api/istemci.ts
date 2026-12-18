@@ -22,7 +22,7 @@ interface DogrulamaOgesi {
   msg?: unknown
 }
 
-function hataMesajiniCoz(govde: unknown, varsayilan: string): string {
+export function hataMesajiniCoz(govde: unknown, varsayilan: string): string {
   if (typeof govde !== 'object' || govde === null || !('detail' in govde)) {
     return varsayilan
   }

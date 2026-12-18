@@ -4,12 +4,9 @@ import type {
   IslemListeYaniti,
   IslemSuzgecleri,
 } from '../tipler/islem'
-import { istekGonder } from './istemci'
+import { API_TABANI, ApiHatasi, hataMesajiniCoz, istekGonder } from './istemci'
 
-export function islemleriGetir(
-  belirtec: string,
-  suzgecler: IslemSuzgecleri = {},
-): Promise<IslemListeYaniti> {
+function suzgecSorgusuOlustur(suzgecler: IslemSuzgecleri = {}): string {
   const parametreler = new URLSearchParams()
 
   if (suzgecler.baslangic) {
@@ -34,12 +31,59 @@ export function islemleriGetir(
     parametreler.set('boyut', String(suzgecler.boyut))
   }
 
-  const sorgu = parametreler.toString()
+  return parametreler.toString()
+}
+
+export function islemleriGetir(
+  belirtec: string,
+  suzgecler: IslemSuzgecleri = {},
+): Promise<IslemListeYaniti> {
+  const sorgu = suzgecSorgusuOlustur(suzgecler)
   const yol = sorgu ? `/islemler?${sorgu}` : '/islemler'
   return istekGonder<IslemListeYaniti>(yol, {
     method: 'GET',
     belirtec,
   })
+}
+
+export async function islemleriCsvIndir(
+  belirtec: string,
+  suzgecler: Omit<IslemSuzgecleri, 'sayfa' | 'boyut'> = {},
+): Promise<Blob> {
+  const sorgu = suzgecSorgusuOlustur(suzgecler)
+  const yol = sorgu ? `/islemler/disa-aktar?${sorgu}` : '/islemler/disa-aktar'
+
+  let yanit: Response
+  try {
+    yanit = await fetch(`${API_TABANI}${yol}`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${belirtec}`,
+      },
+    })
+  } catch {
+    throw new ApiHatasi(
+      0,
+      'Sunucuya bağlanılamadı. Arka uç servisinin çalıştığından emin olun.',
+    )
+  }
+
+  if (!yanit.ok) {
+    let govde: unknown = null
+    if ((yanit.headers.get('content-type') ?? '').includes('application/json')) {
+      try {
+        govde = await yanit.json()
+      } catch {
+        govde = null
+      }
+    }
+    throw new ApiHatasi(
+      yanit.status,
+      hataMesajiniCoz(govde, `CSV dışa aktarma başarısız oldu (${yanit.status}).`),
+    )
+  }
+
+  return yanit.blob()
 }
 
 export function islemGetir(belirtec: string, islemId: number): Promise<Islem> {

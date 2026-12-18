@@ -473,6 +473,13 @@ a:hover {
   flex-wrap: wrap;
 }
 
+.sayfa-basligi-eylemler {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+
 .islemler-alani,
 .islem-form-alani {
   display: flex;

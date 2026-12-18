@@ -67,3 +67,9 @@ npm run build
 - `GET /raporlar/aylik` uç noktası (`RaporServisi.aylik_ozet`), aylık gelir/gider toplamlarını, kategori harcamalarını ve bütçe doluluklarını `func.sum` ve `group_by` kullanarak tek SQL sorgusunda hesaplar.
 - `butceler` tablosu `(kullanici_id, kategori_id, ay)` üzerinde `uq_butceler_kullanici_kategori_ay` bileşik `UniqueConstraint` taşır ve veritabanı çakışmasında HTTP `409` döndürür.
 - Doğrulama: `sunucu/` altında `pytest -k "tek_sql or unique_constraint"` komutunu çalıştırın.
+
+### E4 — CSV dışa ve içe aktarma
+
+- **CSV dışa aktarma:** `GET /islemler/disa-aktar` (süzgeç parametreleriyle uyumlu) FastAPI `Response(..., media_type="text/csv")` ile UTF-8 BOM'lu CSV indirir; arayüzde **İşlemler** sayfasındaki **CSV indir** düğmesiyle doğrudan kullanılabilir.
+- **CSV / Excel banka dökümü içe aktarma:** `POST /hesaplar/{hesap_id}/dokumler/onizle` ve `POST /hesaplar/{hesap_id}/dokumler` uç noktaları banka profillerine toplu hareket aktarır; **Hesaplar** ekranından döküm yüklenebilir.
+- Doğrulama: `sunucu/` altında `pytest tests/test_islemler.py tests/test_ice_aktarma.py` komutunu çalıştırın.

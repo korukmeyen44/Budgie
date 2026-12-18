@@ -42,6 +42,30 @@ def _hesap_ac(
     return yanit.json()
 
 
+def _islem_ekle(
+    istemci: TestClient,
+    baslik: dict[str, str],
+    hesap_id: int,
+    kategori_id: int,
+    tutar_kurus: int,
+    tarih: str,
+    aciklama: str = "",
+) -> dict:
+    yanit = istemci.post(
+        "/islemler",
+        json={
+            "hesapId": hesap_id,
+            "kategoriId": kategori_id,
+            "tutarKurus": tutar_kurus,
+            "tarih": tarih,
+            "aciklama": aciklama,
+        },
+        headers=baslik,
+    )
+    assert yanit.status_code == 201
+    return yanit.json()
+
+
 def test_islem_ekleme_ve_bakiye_guncelleme_is_01(
     api_istemcisi: TestClient,
     api_oturumu: Session,
@@ -460,3 +484,86 @@ def test_islem_uc_noktalari_kimliksiz_401(api_istemcisi: TestClient) -> None:
         == 401
     )
     assert api_istemcisi.delete("/islemler/1").status_code == 401
+    assert api_istemcisi.get("/islemler/disa-aktar").status_code == 401
+
+
+def test_islemler_csv_disa_aktarma_e4(
+    api_istemcisi: TestClient,
+    api_oturumu: Session,
+) -> None:
+    """E4: CSV dışa aktarma sahiplik, süzgeç, Türkçe tutar biçimi ve formül korumasıyla text/csv döner."""
+    import csv
+    import io
+
+    _, baslik_a = _kullanici_kaydet_ve_belirtec_al(api_istemcisi, "e4_a")
+    _, baslik_b = _kullanici_kaydet_ve_belirtec_al(api_istemcisi, "e4_b")
+
+    kat_market = Kategori(kullanici_id=None, ad="Market", tur="gider")
+    kat_maas = Kategori(kullanici_id=None, ad="Maaş", tur="gelir")
+    api_oturumu.add_all([kat_market, kat_maas])
+    api_oturumu.commit()
+
+    hesap_a1 = _hesap_ac(api_istemcisi, baslik_a, "Cüzdan", "nakit", 0)
+    hesap_a2 = _hesap_ac(api_istemcisi, baslik_a, "Banka", "banka", 0)
+    hesap_b = _hesap_ac(api_istemcisi, baslik_b, "B Hesap", "banka", 0)
+
+    _islem_ekle(
+        api_istemcisi,
+        baslik_a,
+        hesap_a1["id"],
+        kat_market.id,
+        12_550,
+        "2026-11-10",
+        "=SUM(A1:A2)",
+    )
+    _islem_ekle(
+        api_istemcisi,
+        baslik_a,
+        hesap_a2["id"],
+        kat_maas.id,
+        300_000,
+        "2026-11-01",
+        "Kasım maaşı",
+    )
+    _islem_ekle(
+        api_istemcisi,
+        baslik_b,
+        hesap_b["id"],
+        kat_market.id,
+        99_900,
+        "2026-11-12",
+        "B gizli harcama",
+    )
+
+    yanit = api_istemcisi.get("/islemler/disa-aktar", headers=baslik_a)
+    assert yanit.status_code == 200
+    assert yanit.headers["content-type"].startswith("text/csv")
+    assert 'filename="budgie-islemler.csv"' in yanit.headers["content-disposition"]
+    assert yanit.text.startswith("\ufeff")
+
+    satirlar = list(csv.reader(io.StringIO(yanit.text.lstrip("\ufeff"))))
+    assert satirlar == [
+        ["tarih", "tur", "tutar", "kategori", "hesap", "aciklama"],
+        ["2026-11-10", "gider", "125,50", "Market", "Cüzdan", "'=SUM(A1:A2)"],
+        ["2026-11-01", "gelir", "3000,00", "Maaş", "Banka", "Kasım maaşı"],
+    ]
+
+    suzulu = api_istemcisi.get(
+        f"/islemler/disa-aktar?baslangic=2026-11-05&bitis=2026-11-15&hesapId={hesap_a1['id']}&kategoriId={kat_market.id}&tur=gider",
+        headers=baslik_a,
+    )
+    assert suzulu.status_code == 200
+    suzulu_satirlar = list(csv.reader(io.StringIO(suzulu.text.lstrip("\ufeff"))))
+    assert len(suzulu_satirlar) == 2
+    assert suzulu_satirlar[1][2] == "125,50"
+
+    bos = api_istemcisi.get("/islemler/disa-aktar?baslangic=2025-01-01&bitis=2025-01-31", headers=baslik_a)
+    assert bos.status_code == 200
+    bos_satirlar = list(csv.reader(io.StringIO(bos.text.lstrip("\ufeff"))))
+    assert bos_satirlar == [["tarih", "tur", "tutar", "kategori", "hesap", "aciklama"]]
+
+    gecersiz_aralik = api_istemcisi.get(
+        "/islemler/disa-aktar?baslangic=2026-11-20&bitis=2026-11-10",
+        headers=baslik_a,
+    )
+    assert gecersiz_aralik.status_code == 422

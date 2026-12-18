@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { hesaplariGetir } from '../api/hesaplar'
-import { islemleriGetir, islemSil } from '../api/islemler'
+import { islemleriCsvIndir, islemleriGetir, islemSil } from '../api/islemler'
 import { ApiHatasi } from '../api/istemci'
 import { kategorileriGetir } from '../api/kategoriler'
 import { useOturum } from '../kancalar/useOturum'
@@ -65,6 +65,7 @@ export function IslemlerSayfasi() {
   })
   const [silmeOnayiId, setSilmeOnayiId] = useState<number | null>(null)
   const [siliniyorId, setSiliniyorId] = useState<number | null>(null)
+  const [csvIndiriliyor, setCsvIndiriliyor] = useState(false)
   const [islemHatasi, setIslemHatasi] = useState<string | null>(null)
 
   const suzgecler: IslemSuzgecleri = useMemo(
@@ -219,6 +220,42 @@ export function IslemlerSayfasi() {
     }
   }
 
+  async function csvIndir() {
+    if (!belirtec) {
+      return
+    }
+    setCsvIndiriliyor(true)
+    setIslemHatasi(null)
+    try {
+      const dosya = await islemleriCsvIndir(belirtec, {
+        baslangic: baslangic || undefined,
+        bitis: bitis || undefined,
+        hesapId,
+        kategoriId,
+        tur,
+      })
+      const nesneUrl = URL.createObjectURL(dosya)
+      try {
+        const baglanti = document.createElement('a')
+        baglanti.href = nesneUrl
+        baglanti.download = 'budgie-islemler.csv'
+        document.body.appendChild(baglanti)
+        baglanti.click()
+        baglanti.remove()
+      } finally {
+        URL.revokeObjectURL(nesneUrl)
+      }
+    } catch (yakalanan) {
+      if (yakalanan instanceof ApiHatasi) {
+        setIslemHatasi(yakalanan.ayrinti)
+      } else {
+        setIslemHatasi('CSV dosyası indirilirken beklenmeyen bir hata oluştu.')
+      }
+    } finally {
+      setCsvIndiriliyor(false)
+    }
+  }
+
   const yeniIslemBaglantisi =
     hesapId !== undefined ? `/islemler/yeni?hesapId=${hesapId}` : '/islemler/yeni'
 
@@ -234,9 +271,19 @@ export function IslemlerSayfasi() {
           </p>
         </div>
 
-        <Link to={yeniIslemBaglantisi} className="dugme birincil">
-          Yeni işlem ekle
-        </Link>
+        <div className="sayfa-basligi-eylemler">
+          <button
+            type="button"
+            className="dugme ikincil"
+            onClick={() => void csvIndir()}
+            disabled={csvIndiriliyor}
+          >
+            {csvIndiriliyor ? 'İndiriliyor…' : 'CSV indir'}
+          </button>
+          <Link to={yeniIslemBaglantisi} className="dugme birincil">
+            Yeni işlem ekle
+          </Link>
+        </div>
       </header>
 
       <section className="kart" aria-label="İşlem süzgeçleri">
