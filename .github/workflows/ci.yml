@@ -23,7 +23,7 @@ jobs:
       - name: Testleri çalıştır
         env:
           SECRET_KEY: ci-budgie-test-gizli-anahtar-en-az-32-karakter-0123
-        run: pytest -v
+        run: python -m pytest -v
 
   istemci:
     name: İstemci Kontrolleri (tsc, lint, build)
