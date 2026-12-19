@@ -1,0 +1,28 @@
+services:
+  sunucu:
+    build:
+      context: ./sunucu
+    ports:
+      - "8000:8000"
+    environment:
+      VERITABANI_URL: sqlite:////app/veri/budgie.db
+      SECRET_KEY: ${SECRET_KEY:-docker-gelistirme-icin-degistir-en-az-32-karakter}
+      CORS_KOKENLERI: http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173,http://127.0.0.1:5173
+    volumes:
+      - budgie_veri:/app/veri
+    restart: unless-stopped
+
+  istemci:
+    build:
+      context: ./istemci
+      args:
+        VITE_API_URL: /api
+    ports:
+      - "8080:80"
+    depends_on:
+      sunucu:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  budgie_veri:

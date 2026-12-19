@@ -70,6 +70,17 @@ npm run build
 - **Hesap ve veri silme:** `DELETE /auth/ben` (arayüzde sağ üstteki kullanıcı adına tıklayarak açılan **Profilim** ekranı) kullanıcıya ait tüm verileri tek transaction içinde siler.
 - Doğrulama: `sunucu/` altında `pytest tests/test_guvenlik.py` komutunu çalıştırın.
 
+### E2 — Docker Compose ve GitHub Actions CI
+
+- **Konteyner dağıtımı:** Kök dizindeki `docker-compose.yml` dosyası `sunucu` (`8000`) ve Nginx ters vekilli `istemci` (`8080`, `/api/` → `sunucu:8000`) servislerini `budgie_veri` kalıcı birimiyle başlatır:
+  ```powershell
+  docker compose up --build
+  ```
+  - Arayüz: [http://localhost:8080](http://localhost:8080) · API belgeleri: [http://localhost:8000/docs](http://localhost:8000/docs)
+  - Örnek tohum verisini yüklemek için: `docker compose exec sunucu python -m app.tohum`
+  - Üretimde `SECRET_KEY` ortam değişkenini en az 32 karakterli güçlü bir değerle geçersiz kılın.
+- **GitHub Actions CI:** `.github/workflows/ci.yml` her `push` ve `pull_request` olayında `sunucu` (`pytest -v`), `istemci` (`typecheck`, `lint`, `build`) ve `docker` (`docker compose config -q` + `docker compose build`) işlerini çalıştırır.
+
 ### E3 — SQL ile toplama ve bütçe tekilliği
 
 - `GET /raporlar/aylik` uç noktası (`RaporServisi.aylik_ozet`), aylık gelir/gider toplamlarını, kategori harcamalarını ve bütçe doluluklarını `func.sum` ve `group_by` kullanarak tek SQL sorgusunda hesaplar.

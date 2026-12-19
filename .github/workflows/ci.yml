@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  sunucu:
+    name: Sunucu Testleri (pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sunucu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: sunucu/requirements*.txt
+      - name: Bağımlılıkları kur
+        run: pip install -r requirements-dev.txt
+      - name: Testleri çalıştır
+        env:
+          SECRET_KEY: ci-budgie-test-gizli-anahtar-en-az-32-karakter-0123
+        run: pytest -v
+
+  istemci:
+    name: İstemci Kontrolleri (tsc, lint, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: istemci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: istemci/package-lock.json
+      - name: Bağımlılıkları kur
+        run: npm ci
+      - name: TypeScript kontrolü
+        run: npm run typecheck
+      - name: ESLint kontrolü
+        run: npm run lint
+      - name: Üretim derlemesi
+        run: npm run build
+
+  docker:
+    name: Docker Compose Derleme Doğrulaması
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose yapılandırmasını doğrula
+        run: docker compose config -q
+      - name: İmajları derle
+        run: docker compose build
