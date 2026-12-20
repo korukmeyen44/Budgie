@@ -2,6 +2,7 @@
 
 from datetime import date
 import json
+import threading
 from typing import Any
 
 import pytest
@@ -770,3 +771,154 @@ def test_hesap_silme_checkpoint_hatasinda_kullaniciyi_korur(
         )
         == 2
     )
+
+
+def test_eylem_karari_eszamanli_tek_200_ve_tek_409_tek_kayit(
+    api_istemcisi: TestClient,
+    api_oturumu: Session,
+    izole_checkpoint: CheckpointYoneticisi,
+) -> None:
+    """Paralel eylem-karari isteklerinde biri 200 diğeri 409 döner; tek Islem yazılır."""
+    _, baslik = _kullanici_olustur_ve_giris(api_istemcisi, "yarisma_onay")
+    hesap_id, kat_id = _hesap_ve_gider_kategorisi_olustur(api_istemcisi, api_oturumu, baslik)
+
+    gercek_graf = AsistanGrafi(
+        checkpointer=izole_checkpoint,
+        model_saglayici=EsnekModelSaglayici(_islem_taslak_yanit_fabrikasi(hesap_id, kat_id)),
+        zaman_asimi_saniye=ayarlar.asistan_zaman_asimi_saniye,
+    )
+    app.dependency_overrides[asistan_grafi_getir] = lambda: gercek_graf
+
+    oturum_id = api_istemcisi.post("/asistan/oturumlar", json={}, headers=baslik).json()["id"]
+    with api_istemcisi.stream(
+        "POST",
+        f"/asistan/oturumlar/{oturum_id}/mesajlar",
+        json={"mesaj": "Market gideri ekle"},
+        headers=baslik,
+    ) as yanit:
+        assert yanit.status_code == 200
+        _ = yanit.read()
+
+    girildi = threading.Event()
+    devam = threading.Event()
+    orijinal_karar_uygula = gercek_graf.karar_uygula
+    ilk_sonuc: dict[str, Any] = {}
+
+    def _bekleyen_karar_uygula(*args: Any, **kwargs: Any):
+        girildi.set()
+        assert devam.wait(timeout=5.0), "Test bariyeri zaman aşımına uğradı."
+        return orijinal_karar_uygula(*args, **kwargs)
+
+    gercek_graf.karar_uygula = _bekleyen_karar_uygula  # type: ignore[method-assign]
+
+    def _ilk_istek() -> None:
+        resp = api_istemcisi.post(
+            f"/asistan/oturumlar/{oturum_id}/eylem-karari",
+            json={"karar": "onayla"},
+            headers=baslik,
+        )
+        ilk_sonuc["status"] = resp.status_code
+        ilk_sonuc["json"] = resp.json()
+
+    t1 = threading.Thread(target=_ilk_istek)
+    t1.start()
+    try:
+        assert girildi.wait(timeout=5.0), "İlk istek karar_uygula içine girmedi."
+        ikinci = api_istemcisi.post(
+            f"/asistan/oturumlar/{oturum_id}/eylem-karari",
+            json={"karar": "onayla"},
+            headers=baslik,
+        )
+        silme_mesgul = api_istemcisi.delete(
+            f"/asistan/oturumlar/{oturum_id}",
+            headers=baslik,
+        )
+    finally:
+        devam.set()
+        t1.join(timeout=5.0)
+
+    assert not t1.is_alive()
+    assert sorted([ilk_sonuc["status"], ikinci.status_code]) == [200, 409]
+    assert ilk_sonuc["json"]["guncellenenTaslakMesaji"]["eylemDurumu"] == "onaylandi"
+    assert ilk_sonuc["json"]["eylemSonucu"]["basarili"] is True
+    assert ikinci.status_code == 409
+    assert silme_mesgul.status_code == 409
+
+    api_oturumu.expire_all()
+    assert api_oturumu.scalar(select(func.count()).select_from(Islem)) == 1
+
+
+def test_mesaj_gonder_eszamanli_409_ve_akis_sonrasi_kilit_acilir(
+    api_istemcisi: TestClient,
+    izole_checkpoint: CheckpointYoneticisi,
+) -> None:
+    """Devam eden SSE akışı sırasında paralel mesaj/silme 409 döner; akış bitince kilit açılır."""
+    _, baslik = _kullanici_olustur_ve_giris(api_istemcisi, "yarisma_mesaj")
+
+    def _basit_fabrika(*, messages: list[BaseMessage], araclar: list[Any], yapisal_sema: Any):
+        if yapisal_sema is not None and yapisal_sema.__name__ == "RotaKarari":
+            return RotaKarari(rota="hizli_sorgu", gerekce="kilit testi")
+        return AIMessage(content="Yanıt tamamlandı.")
+
+    gercek_graf = AsistanGrafi(
+        checkpointer=izole_checkpoint,
+        model_saglayici=EsnekModelSaglayici(_basit_fabrika),
+        zaman_asimi_saniye=ayarlar.asistan_zaman_asimi_saniye,
+    )
+    app.dependency_overrides[asistan_grafi_getir] = lambda: gercek_graf
+    oturum_id = api_istemcisi.post("/asistan/oturumlar", json={}, headers=baslik).json()["id"]
+
+    girildi = threading.Event()
+    devam = threading.Event()
+    orijinal_calistir = gercek_graf.calistir
+    ilk_sonuc: dict[str, int] = {}
+
+    def _bekleyen_calistir(*args: Any, **kwargs: Any):
+        girildi.set()
+        assert devam.wait(timeout=5.0), "SSE bariyeri zaman aşımına uğradı."
+        yield from orijinal_calistir(*args, **kwargs)
+
+    gercek_graf.calistir = _bekleyen_calistir  # type: ignore[method-assign]
+
+    def _ilk_akis() -> None:
+        with api_istemcisi.stream(
+            "POST",
+            f"/asistan/oturumlar/{oturum_id}/mesajlar",
+            json={"mesaj": "İlk soru"},
+            headers=baslik,
+        ) as resp:
+            ilk_sonuc["status"] = resp.status_code
+            _ = resp.read()
+
+    t1 = threading.Thread(target=_ilk_akis)
+    t1.start()
+    try:
+        assert girildi.wait(timeout=5.0), "İlk istek calistir içine girmedi."
+        ikinci = api_istemcisi.post(
+            f"/asistan/oturumlar/{oturum_id}/mesajlar",
+            json={"mesaj": "Paralel soru"},
+            headers=baslik,
+        )
+        silme_mesgul = api_istemcisi.delete(
+            f"/asistan/oturumlar/{oturum_id}",
+            headers=baslik,
+        )
+    finally:
+        devam.set()
+        t1.join(timeout=5.0)
+
+    assert not t1.is_alive()
+    assert ilk_sonuc["status"] == 200
+    assert ikinci.status_code == 409
+    assert silme_mesgul.status_code == 409
+
+    # Kilit serbest bırakıldıktan sonra yeni mesaj 200 döner.
+    gercek_graf.calistir = orijinal_calistir  # type: ignore[method-assign]
+    with api_istemcisi.stream(
+        "POST",
+        f"/asistan/oturumlar/{oturum_id}/mesajlar",
+        json={"mesaj": "Takip sorusu"},
+        headers=baslik,
+    ) as takip:
+        assert takip.status_code == 200
+        _ = takip.read()

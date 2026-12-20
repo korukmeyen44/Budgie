@@ -44,7 +44,50 @@ _VARSAYILAN_BASLIK = "Yeni Sohbet"
 _MAKS_BASLIK_UZUNLUGU = 60
 _MAKS_OZET_UZUNLUGU = 120
 
+_MESGUL_OTURUM_MESAJI = (
+    "Bu oturumda devam eden bir işlem var. Lütfen tamamlanmasını bekleyin."
+)
+
+
+class _OturumKilitYoneticisi:
+    """Oturum bazlı bloklamayan kilit tablosu; aktif iş yokken girdileri temizler."""
+
+    def __init__(self) -> None:
+        self._ana_kilit = threading.Lock()
+        self._kilitler: dict[str, tuple[threading.Lock, int]] = {}
+
+    def edin(self, oturum_id: str) -> bool:
+        """Oturum kilidini bloklamadan almayı dener; başarılıysa True döner."""
+        with self._ana_kilit:
+            kayit = self._kilitler.get(oturum_id)
+            if kayit is None:
+                kilit = threading.Lock()
+                sayac = 0
+            else:
+                kilit, sayac = kayit
+            if not kilit.acquire(blocking=False):
+                return False
+            self._kilitler[oturum_id] = (kilit, sayac + 1)
+            return True
+
+    def birak(self, oturum_id: str) -> None:
+        """Alınan oturum kilidini bırakır ve aktif kullanım kalmadıysa tablodan siler."""
+        with self._ana_kilit:
+            kayit = self._kilitler.get(oturum_id)
+            if kayit is None:
+                return
+            kilit, sayac = kayit
+            if kilit.locked():
+                kilit.release()
+            kalan = sayac - 1
+            if kalan <= 0:
+                self._kilitler.pop(oturum_id, None)
+            else:
+                self._kilitler[oturum_id] = (kilit, kalan)
+
+
 _checkpoint_kilidi = threading.Lock()
+_oturum_kilitleri = _OturumKilitYoneticisi()
 _checkpoint_yoneticisi: CheckpointYoneticisi | None = None
 _asistan_grafi: AsistanGrafi | None = None
 _graf_checkpointer_ref: CheckpointYoneticisi | None = None
@@ -145,13 +188,16 @@ def _oturum_al_ve_dogrula(
     oturum: Session,
     oturum_id: str,
     kullanici_id: int,
+    *,
+    yenile: bool = False,
 ) -> AsistanOturumu:
-    kayit = oturum.scalar(
-        select(AsistanOturumu).where(
-            AsistanOturumu.id == oturum_id,
-            AsistanOturumu.kullanici_id == kullanici_id,
-        )
+    sorgu = select(AsistanOturumu).where(
+        AsistanOturumu.id == oturum_id,
+        AsistanOturumu.kullanici_id == kullanici_id,
     )
+    if yenile:
+        sorgu = sorgu.execution_options(populate_existing=True)
+    kayit = oturum.scalar(sorgu)
     if kayit is None:
         raise HTTPException(status_code=404, detail="Asistan oturumu bulunamadı.")
     return kayit
@@ -334,30 +380,37 @@ def oturum_sil(
     checkpointer: Annotated[CheckpointYoneticisi, Depends(checkpoint_yoneticisi_getir)],
 ) -> Response:
     """Oturumu, mesajlarını ve ilgili LangGraph checkpoint durumunu kalıcı siler."""
-    _oturum_al_ve_dogrula(oturum, oturum_id, kullanici.id)
+    kullanici_id = kullanici.id
+    _oturum_al_ve_dogrula(oturum, oturum_id, kullanici_id)
+    if not _oturum_kilitleri.edin(oturum_id):
+        raise HTTPException(status_code=409, detail=_MESGUL_OTURUM_MESAJI)
 
     try:
-        checkpointer.thread_sil(oturum_id)
-    except Exception as hata:
-        raise HTTPException(
-            status_code=500,
-            detail="Oturum geçmişi temizlenemediği için silme tamamlanamadı.",
-        ) from hata
+        _oturum_al_ve_dogrula(oturum, oturum_id, kullanici_id, yenile=True)
+        try:
+            checkpointer.thread_sil(oturum_id)
+        except Exception as hata:
+            raise HTTPException(
+                status_code=500,
+                detail="Oturum geçmişi temizlenemediği için silme tamamlanamadı.",
+            ) from hata
 
-    oturum.execute(
-        delete(AsistanMesaji).where(
-            AsistanMesaji.oturum_id == oturum_id,
-            AsistanMesaji.kullanici_id == kullanici.id,
+        oturum.execute(
+            delete(AsistanMesaji).where(
+                AsistanMesaji.oturum_id == oturum_id,
+                AsistanMesaji.kullanici_id == kullanici_id,
+            )
         )
-    )
-    oturum.execute(
-        delete(AsistanOturumu).where(
-            AsistanOturumu.id == oturum_id,
-            AsistanOturumu.kullanici_id == kullanici.id,
+        oturum.execute(
+            delete(AsistanOturumu).where(
+                AsistanOturumu.id == oturum_id,
+                AsistanOturumu.kullanici_id == kullanici_id,
+            )
         )
-    )
-    oturum.commit()
-    return Response(status_code=204)
+        oturum.commit()
+        return Response(status_code=204)
+    finally:
+        _oturum_kilitleri.birak(oturum_id)
 
 
 @router.post("/oturumlar/{oturum_id}/mesajlar")
@@ -371,132 +424,145 @@ def mesaj_gonder(
 ) -> StreamingResponse:
     """Kullanıcı mesajını multi-agent graf üzerinde çalıştırıp buffered SSE akışı döndürür."""
     # SSE başlamadan önce tüm ön kontroller tamamlanır; böylece gerçek HTTP kodları döner.
-    oturum_kaydi = _oturum_al_ve_dogrula(oturum, oturum_id, kullanici.id)
-    if _bekleyen_onay_mesaji_bul(oturum, oturum_id, kullanici.id) is not None:
-        raise HTTPException(
-            status_code=409,
-            detail="Bu oturumda onay bekleyen bir eylem var. Lütfen önce onaylayın veya reddedin.",
-        )
-    _yapilandirma_denetle()
-    _hiz_siniri_denetle(kullanici.id)
-
     kullanici_id = kullanici.id
-    mevcut_kullanici_mesaj_sayisi = (
-        oturum.scalar(
-            select(func.count())
-            .select_from(AsistanMesaji)
-            .where(
-                AsistanMesaji.oturum_id == oturum_id,
-                AsistanMesaji.kullanici_id == kullanici_id,
-                AsistanMesaji.rol == "kullanici",
+    _oturum_al_ve_dogrula(oturum, oturum_id, kullanici_id)
+    if not _oturum_kilitleri.edin(oturum_id):
+        raise HTTPException(status_code=409, detail=_MESGUL_OTURUM_MESAJI)
+
+    kilit_akisa_devredildi = False
+    try:
+        oturum_kaydi = _oturum_al_ve_dogrula(oturum, oturum_id, kullanici_id, yenile=True)
+        if _bekleyen_onay_mesaji_bul(oturum, oturum_id, kullanici_id) is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Bu oturumda onay bekleyen bir eylem var. Lütfen önce onaylayın veya reddedin.",
             )
+        _yapilandirma_denetle()
+        _hiz_siniri_denetle(kullanici_id)
+
+        mevcut_kullanici_mesaj_sayisi = (
+            oturum.scalar(
+                select(func.count())
+                .select_from(AsistanMesaji)
+                .where(
+                    AsistanMesaji.oturum_id == oturum_id,
+                    AsistanMesaji.kullanici_id == kullanici_id,
+                    AsistanMesaji.rol == "kullanici",
+                )
+            )
+            or 0
         )
-        or 0
-    )
 
-    simdi = _simdi_utc()
-    if mevcut_kullanici_mesaj_sayisi == 0 and oturum_kaydi.baslik == _VARSAYILAN_BASLIK:
-        oturum_kaydi.baslik = _metin_kisalt(girdi.mesaj, _MAKS_BASLIK_UZUNLUGU)
-    oturum_kaydi.guncellenme_zamani = simdi
+        simdi = _simdi_utc()
+        if mevcut_kullanici_mesaj_sayisi == 0 and oturum_kaydi.baslik == _VARSAYILAN_BASLIK:
+            oturum_kaydi.baslik = _metin_kisalt(girdi.mesaj, _MAKS_BASLIK_UZUNLUGU)
+        oturum_kaydi.guncellenme_zamani = simdi
 
-    oturum.add(
-        AsistanMesaji(
-            oturum_id=oturum_id,
-            kullanici_id=kullanici_id,
-            rol="kullanici",
-            icerik=girdi.mesaj,
-            eylem_durumu="yok",
-            olusturulma_zamani=simdi,
-        )
-    )
-    oturum.commit()
-
-    def olay_akisi() -> Iterator[str]:
-        bekleyen_taslak: dict[str, Any] | None = None
-        try:
-            for olay in graf.calistir(
+        oturum.add(
+            AsistanMesaji(
                 oturum_id=oturum_id,
                 kullanici_id=kullanici_id,
-                oturum_fabrikasi=oturum_fabrikasi,
-                mesaj=girdi.mesaj,
-            ):
-                if olay.tur == "eylem_onayi":
-                    taslak_degeri = olay.veri.get("eylemTaslagi")
-                    if isinstance(taslak_degeri, dict):
-                        bekleyen_taslak = taslak_degeri
-                    continue
+                rol="kullanici",
+                icerik=girdi.mesaj,
+                eylem_durumu="yok",
+                olusturulma_zamani=simdi,
+            )
+        )
+        oturum.commit()
 
-                if olay.tur == "tamamlandi":
-                    iz_ozeti_veri = olay.veri.get("izOzeti")
-                    eylem_durumu = str(olay.veri.get("eylemDurumu") or "yok")
-                    yanit_metni = str(olay.veri.get("metin") or "")
-                    kayit_zamani = _simdi_utc()
+        def olay_akisi() -> Iterator[str]:
+            bekleyen_taslak: dict[str, Any] | None = None
+            try:
+                for olay in graf.calistir(
+                    oturum_id=oturum_id,
+                    kullanici_id=kullanici_id,
+                    oturum_fabrikasi=oturum_fabrikasi,
+                    mesaj=girdi.mesaj,
+                ):
+                    if olay.tur == "eylem_onayi":
+                        taslak_degeri = olay.veri.get("eylemTaslagi")
+                        if isinstance(taslak_degeri, dict):
+                            bekleyen_taslak = taslak_degeri
+                        continue
 
-                    with oturum_fabrikasi() as db:
-                        asistan_mesaji = AsistanMesaji(
-                            oturum_id=oturum_id,
-                            kullanici_id=kullanici_id,
-                            rol="asistan",
-                            icerik=yanit_metni,
-                            iz_ozeti_json=(
-                                json.dumps(iz_ozeti_veri, ensure_ascii=False)
-                                if iz_ozeti_veri is not None
-                                else None
-                            ),
-                            eylem_taslagi_json=(
-                                json.dumps(bekleyen_taslak, ensure_ascii=False)
-                                if bekleyen_taslak is not None
-                                else None
-                            ),
-                            eylem_durumu=eylem_durumu,
-                            olusturulma_zamani=kayit_zamani,
-                        )
-                        db.add(asistan_mesaji)
-                        aktif_oturum = db.get(AsistanOturumu, oturum_id)
-                        if aktif_oturum is not None:
-                            aktif_oturum.guncellenme_zamani = kayit_zamani
-                        db.commit()
-                        db.refresh(asistan_mesaji)
-                        mesaj_id = asistan_mesaji.id
+                    if olay.tur == "tamamlandi":
+                        iz_ozeti_veri = olay.veri.get("izOzeti")
+                        eylem_durumu = str(olay.veri.get("eylemDurumu") or "yok")
+                        yanit_metni = str(olay.veri.get("metin") or "")
+                        kayit_zamani = _simdi_utc()
 
-                    if bekleyen_taslak is not None:
+                        with oturum_fabrikasi() as db:
+                            asistan_mesaji = AsistanMesaji(
+                                oturum_id=oturum_id,
+                                kullanici_id=kullanici_id,
+                                rol="asistan",
+                                icerik=yanit_metni,
+                                iz_ozeti_json=(
+                                    json.dumps(iz_ozeti_veri, ensure_ascii=False)
+                                    if iz_ozeti_veri is not None
+                                    else None
+                                ),
+                                eylem_taslagi_json=(
+                                    json.dumps(bekleyen_taslak, ensure_ascii=False)
+                                    if bekleyen_taslak is not None
+                                    else None
+                                ),
+                                eylem_durumu=eylem_durumu,
+                                olusturulma_zamani=kayit_zamani,
+                            )
+                            db.add(asistan_mesaji)
+                            aktif_oturum = db.get(AsistanOturumu, oturum_id)
+                            if aktif_oturum is not None:
+                                aktif_oturum.guncellenme_zamani = kayit_zamani
+                            db.commit()
+                            db.refresh(asistan_mesaji)
+                            mesaj_id = asistan_mesaji.id
+
+                        if bekleyen_taslak is not None:
+                            yield _sse_olay_bicimle(
+                                "eylem_onayi",
+                                {
+                                    "mesajId": mesaj_id,
+                                    "eylemTaslagi": bekleyen_taslak,
+                                },
+                            )
+
                         yield _sse_olay_bicimle(
-                            "eylem_onayi",
+                            "tamamlandi",
                             {
                                 "mesajId": mesaj_id,
-                                "eylemTaslagi": bekleyen_taslak,
+                                "izOzeti": iz_ozeti_veri,
+                                "eylemDurumu": eylem_durumu,
                             },
                         )
+                        continue
 
-                    yield _sse_olay_bicimle(
-                        "tamamlandi",
-                        {
-                            "mesajId": mesaj_id,
-                            "izOzeti": iz_ozeti_veri,
-                            "eylemDurumu": eylem_durumu,
-                        },
-                    )
-                    continue
+                    yield _sse_olay_bicimle(olay.tur, olay.veri)
+            except Exception as hata:  # noqa: BLE001
+                logger.exception("Asistan SSE akışı hatası: %s", hata)
+                yield _sse_olay_bicimle(
+                    "hata",
+                    {
+                        "kod": "akis_hatasi",
+                        "mesaj": "Asistan yanıt akışı sırasında beklenmeyen bir hata oluştu.",
+                    },
+                )
+            finally:
+                _oturum_kilitleri.birak(oturum_id)
 
-                yield _sse_olay_bicimle(olay.tur, olay.veri)
-        except Exception as hata:  # noqa: BLE001
-            logger.exception("Asistan SSE akışı hatası: %s", hata)
-            yield _sse_olay_bicimle(
-                "hata",
-                {
-                    "kod": "akis_hatasi",
-                    "mesaj": "Asistan yanıt akışı sırasında beklenmeyen bir hata oluştu.",
-                },
-            )
-
-    return StreamingResponse(
-        olay_akisi(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",
-        },
-    )
+        yanit = StreamingResponse(
+            olay_akisi(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
+        kilit_akisa_devredildi = True
+        return yanit
+    finally:
+        if not kilit_akisa_devredildi:
+            _oturum_kilitleri.birak(oturum_id)
 
 
 @router.post("/oturumlar/{oturum_id}/eylem-karari", response_model=EylemKararYaniti)
@@ -509,95 +575,102 @@ def eylem_karari_ver(
     oturum_fabrikasi: Annotated[OturumFabrikasi, Depends(asistan_oturum_fabrikasi_getir)],
 ) -> EylemKararYaniti:
     """Onay bekleyen HITL yazma taslağını onaylar veya reddeder."""
-    _oturum_al_ve_dogrula(oturum, oturum_id, kullanici.id)
-    bekleyen_mesaj = _bekleyen_onay_mesaji_bul(oturum, oturum_id, kullanici.id)
-    if bekleyen_mesaj is None:
-        raise HTTPException(
-            status_code=409,
-            detail="Bu oturumda onay bekleyen eylem bulunmuyor.",
-        )
-
-    taslak = _eylem_taslagi_coz(bekleyen_mesaj.eylem_taslagi_json)
-    if taslak is None:
-        raise HTTPException(
-            status_code=409,
-            detail="Bekleyen eylem taslağı okunamadı.",
-        )
-
-    _hiz_siniri_denetle(kullanici.id)
-    bekleyen_mesaj_id = bekleyen_mesaj.id
     kullanici_id = kullanici.id
+    _oturum_al_ve_dogrula(oturum, oturum_id, kullanici_id)
+    if not _oturum_kilitleri.edin(oturum_id):
+        raise HTTPException(status_code=409, detail=_MESGUL_OTURUM_MESAJI)
 
     try:
-        sonuc_metni, eylem_sonucu, iz_ozeti = graf.karar_uygula(
-            oturum_id=oturum_id,
-            kullanici_id=kullanici_id,
-            oturum_fabrikasi=oturum_fabrikasi,
-            karar=girdi.karar,
-        )
-    except ValueError as hata:
-        raise HTTPException(status_code=409, detail=str(hata)) from hata
-
-    if girdi.karar == "reddet":
-        yeni_durum: EylemDurumu = "reddedildi"
-        nihai_sonuc = eylem_sonucu or EylemSonucu(
-            basarili=False,
-            eylem_turu=taslak.eylem_turu,
-            kayit_id=None,
-            mesaj=sonuc_metni or "Eylem iptal edildi; veritabanında değişiklik yapılmadı.",
-            hata_kodu=None,
-        )
-    elif eylem_sonucu is not None and eylem_sonucu.basarili:
-        yeni_durum = "onaylandi"
-        nihai_sonuc = eylem_sonucu
-    else:
-        yeni_durum = "hata"
-        nihai_sonuc = eylem_sonucu or EylemSonucu(
-            basarili=False,
-            eylem_turu=taslak.eylem_turu,
-            kayit_id=None,
-            mesaj=sonuc_metni or "Eylem yürütülürken hata oluştu.",
-            hata_kodu=500,
-        )
-
-    simdi = _simdi_utc()
-    with oturum_fabrikasi() as db:
-        taslak_kaydi = db.scalar(
-            select(AsistanMesaji).where(
-                AsistanMesaji.id == bekleyen_mesaj_id,
-                AsistanMesaji.oturum_id == oturum_id,
-                AsistanMesaji.kullanici_id == kullanici_id,
-            )
-        )
-        if taslak_kaydi is None or taslak_kaydi.eylem_durumu != "onay_bekliyor":
+        _oturum_al_ve_dogrula(oturum, oturum_id, kullanici_id, yenile=True)
+        bekleyen_mesaj = _bekleyen_onay_mesaji_bul(oturum, oturum_id, kullanici_id)
+        if bekleyen_mesaj is None:
             raise HTTPException(
                 status_code=409,
                 detail="Bu oturumda onay bekleyen eylem bulunmuyor.",
             )
 
-        taslak_kaydi.eylem_durumu = yeni_durum
-        sonuc_mesaji = AsistanMesaji(
-            oturum_id=oturum_id,
-            kullanici_id=kullanici_id,
-            rol="asistan",
-            icerik=sonuc_metni or nihai_sonuc.mesaj,
-            iz_ozeti_json=json.dumps(iz_ozeti.model_dump(by_alias=True), ensure_ascii=False),
-            eylem_taslagi_json=None,
-            eylem_durumu="yok",
-            olusturulma_zamani=simdi,
-        )
-        db.add(sonuc_mesaji)
+        taslak = _eylem_taslagi_coz(bekleyen_mesaj.eylem_taslagi_json)
+        if taslak is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Bekleyen eylem taslağı okunamadı.",
+            )
 
-        oturum_kaydi = db.get(AsistanOturumu, oturum_id)
-        if oturum_kaydi is not None:
-            oturum_kaydi.guncellenme_zamani = simdi
+        _hiz_siniri_denetle(kullanici_id)
+        bekleyen_mesaj_id = bekleyen_mesaj.id
 
-        db.commit()
-        db.refresh(taslak_kaydi)
-        db.refresh(sonuc_mesaji)
+        try:
+            sonuc_metni, eylem_sonucu, iz_ozeti = graf.karar_uygula(
+                oturum_id=oturum_id,
+                kullanici_id=kullanici_id,
+                oturum_fabrikasi=oturum_fabrikasi,
+                karar=girdi.karar,
+            )
+        except ValueError as hata:
+            raise HTTPException(status_code=409, detail=str(hata)) from hata
 
-        return EylemKararYaniti(
-            guncellenen_taslak_mesaji=_mesaj_ciktisi_olustur(taslak_kaydi),
-            sonuc_mesaji=_mesaj_ciktisi_olustur(sonuc_mesaji),
-            eylem_sonucu=nihai_sonuc,
-        )
+        if girdi.karar == "reddet":
+            yeni_durum: EylemDurumu = "reddedildi"
+            nihai_sonuc = eylem_sonucu or EylemSonucu(
+                basarili=False,
+                eylem_turu=taslak.eylem_turu,
+                kayit_id=None,
+                mesaj=sonuc_metni or "Eylem iptal edildi; veritabanında değişiklik yapılmadı.",
+                hata_kodu=None,
+            )
+        elif eylem_sonucu is not None and eylem_sonucu.basarili:
+            yeni_durum = "onaylandi"
+            nihai_sonuc = eylem_sonucu
+        else:
+            yeni_durum = "hata"
+            nihai_sonuc = eylem_sonucu or EylemSonucu(
+                basarili=False,
+                eylem_turu=taslak.eylem_turu,
+                kayit_id=None,
+                mesaj=sonuc_metni or "Eylem yürütülürken hata oluştu.",
+                hata_kodu=500,
+            )
+
+        simdi = _simdi_utc()
+        with oturum_fabrikasi() as db:
+            taslak_kaydi = db.scalar(
+                select(AsistanMesaji).where(
+                    AsistanMesaji.id == bekleyen_mesaj_id,
+                    AsistanMesaji.oturum_id == oturum_id,
+                    AsistanMesaji.kullanici_id == kullanici_id,
+                )
+            )
+            if taslak_kaydi is None or taslak_kaydi.eylem_durumu != "onay_bekliyor":
+                raise HTTPException(
+                    status_code=409,
+                    detail="Bu oturumda onay bekleyen eylem bulunmuyor.",
+                )
+
+            taslak_kaydi.eylem_durumu = yeni_durum
+            sonuc_mesaji = AsistanMesaji(
+                oturum_id=oturum_id,
+                kullanici_id=kullanici_id,
+                rol="asistan",
+                icerik=sonuc_metni or nihai_sonuc.mesaj,
+                iz_ozeti_json=json.dumps(iz_ozeti.model_dump(by_alias=True), ensure_ascii=False),
+                eylem_taslagi_json=None,
+                eylem_durumu="yok",
+                olusturulma_zamani=simdi,
+            )
+            db.add(sonuc_mesaji)
+
+            oturum_kaydi = db.get(AsistanOturumu, oturum_id)
+            if oturum_kaydi is not None:
+                oturum_kaydi.guncellenme_zamani = simdi
+
+            db.commit()
+            db.refresh(taslak_kaydi)
+            db.refresh(sonuc_mesaji)
+
+            return EylemKararYaniti(
+                guncellenen_taslak_mesaji=_mesaj_ciktisi_olustur(taslak_kaydi),
+                sonuc_mesaji=_mesaj_ciktisi_olustur(sonuc_mesaji),
+                eylem_sonucu=nihai_sonuc,
+            )
+    finally:
+        _oturum_kilitleri.birak(oturum_id)
