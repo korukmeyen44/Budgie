@@ -44,7 +44,7 @@ Varsayılan `pytest` çalıştırması (`sunucu/pytest.ini` içindeki `addopts =
 
 - Sadece asistan birim, API ve eval testlerini çalıştırmak için:
   ```powershell
-  .\.venv\Scripts\python.exe -m pytest tests/test_asistan_*.py -v
+  .\.venv\Scripts\python.exe -m pytest -k asistan -v
   ```
 - Gerçek Gemini API anahtarı tanımlıyken opsiyonel canlı duman testlerini çalıştırmak için:
   ```powershell
@@ -122,4 +122,4 @@ npm run build
   - `GEMINI_GUCLU_MODEL` (varsayılan: `gemini-2.5-pro`)
   - `ASISTAN_CHECKPOINT_DB_YOLU` (varsayılan: `./budgie_asistan_checkpoint.db`; Docker'da `/app/veri/budgie_asistan_checkpoint.db`)
   - `ASISTAN_HIZ_SINIRI` (`15`), `ASISTAN_HIZ_PENCERE_SANIYE` (`60`), `ASISTAN_ZAMAN_ASIMI_SANIYE` (`60`)
-- **Doğrulama:** `sunucu/` altında `.\.venv\Scripts\python.exe -m pytest tests/test_asistan_*.py -v` (API anahtarsız birim/API/eval testleri) veya anahtar tanımlıyken `.\.venv\Scripts\python.exe -m pytest -m canli_llm -v`.
+- **Doğrulama:** `sunucu/` altında `.\.venv\Scripts\python.exe -m pytest -k asistan -v` (API anahtarsız birim/API/eval testleri) veya anahtar tanımlıyken `.\.venv\Scripts\python.exe -m pytest -m canli_llm -v`.
