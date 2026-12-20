@@ -8,11 +8,14 @@ from datetime import date
 from typing import Literal
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from ..butceler import ButceGuncelleGirdisi, ButceOlusturGirdisi, ButceServisi
 from ..dokum_ayristirici import metin_normallestir
 from ..hesaplar import HesapCiktisi, HesapServisi
+from ..islemler import IslemOlusturGirdisi, IslemServisi
 from ..kategoriler import KategoriCiktisi, KategoriServisi, KategoriTuru
 from ..modeller import Butce, Hesap, Islem, Kategori, TekrarlayanIslem
 from ..raporlar import (
@@ -23,7 +26,12 @@ from ..raporlar import (
     butce_doluluk_durumu,
 )
 from ..semalar import CamelModel
-from ..tekrarlayan import TekrarlayanIslemCiktisi, TekrarlayanIslemServisi
+from ..tekrarlayan import (
+    TekrarlayanIslemCiktisi,
+    TekrarlayanIslemGirdisi,
+    TekrarlayanIslemServisi,
+)
+from .semalar import EylemSonucu, EylemTaslagi
 
 OturumFabrikasi = Callable[[], AbstractContextManager[Session]]
 
@@ -173,10 +181,37 @@ def guvenli_kullanici_verisi_etiketle(
     maks_uzunluk: int = _MAKS_ACIKLAMA_UZUNLUGU,
 ) -> str:
     """Kullanıcı metnindeki sahte ayraçları temizler, kırpar ve güvenilmeyen veri olarak sarar."""
-    temiz = _ETIKET_DESENI.sub("", metin).strip()
+    temiz = metin
+    while _ETIKET_DESENI.search(temiz):
+        temiz = _ETIKET_DESENI.sub("", temiz)
+    temiz = temiz.strip()
     if len(temiz) > maks_uzunluk:
         temiz = temiz[:maks_uzunluk]
     return f"<kullanici_verisi>{temiz}</kullanici_verisi>"
+
+
+def kurus_tl_bicimle(kurus: int) -> str:
+    """Tam sayı kuruş değerini Türkçe TL biçimine (ör. 7.500,00 TL) çevirir."""
+    isaret = "-" if kurus < 0 else ""
+    tam_kisim, ondalik_kisim = divmod(abs(kurus), 100)
+    tam_metin = f"{tam_kisim:,}".replace(",", ".")
+    return f"{isaret}{tam_metin},{ondalik_kisim:02d} TL"
+
+
+def _pydantic_hata_mesaji(hata: ValidationError) -> str:
+    ilk = hata.errors()[0] if hata.errors() else None
+    if not ilk:
+        return "Doğrulama hatası."
+    alan = ".".join(str(parca) for parca in ilk.get("loc", ()))
+    mesaj = str(ilk.get("msg", "Geçersiz değer."))
+    return f"{alan}: {mesaj}" if alan else mesaj
+
+
+def _sema_dogrula(sema_sinifi, **alanlar):
+    try:
+        return sema_sinifi(**alanlar)
+    except ValidationError as hata:
+        raise AracHatasi(422, _pydantic_hata_mesaji(hata)) from hata
 
 
 def _ay_coz_veya_hata(ay: str) -> tuple[date, date]:
@@ -865,3 +900,295 @@ class FinansalAracServisi:
             tahmini_ulasma_ayi=tahmini_ulasma_ayi,
             kategori_etkileri=kategori_etkileri,
         )
+
+    def _hesap_ve_kategori_dogrula(
+        self,
+        oturum: Session,
+        hesap_id: int,
+        kategori_id: int,
+    ) -> tuple[Hesap, Kategori]:
+        try:
+            hesap = HesapServisi(oturum, self.kullanici_id).getir(hesap_id)
+            kategori = KategoriServisi(oturum, self.kullanici_id).erisilebilir_getir(kategori_id)
+        except HTTPException as hata:
+            raise AracHatasi(hata.status_code, str(hata.detail)) from hata
+        return hesap, kategori
+
+    def islem_ekleme_taslagi_hazirla(
+        self,
+        hesap_id: int,
+        kategori_id: int,
+        tutar_kurus: int,
+        tarih: date,
+        aciklama: str = "",
+    ) -> EylemTaslagi:
+        """Veritabanına yazmadan yeni işlem ekleme taslağı doğrular ve hazırlar."""
+        girdi: IslemOlusturGirdisi = _sema_dogrula(
+            IslemOlusturGirdisi,
+            hesap_id=hesap_id,
+            kategori_id=kategori_id,
+            tutar_kurus=tutar_kurus,
+            tarih=tarih,
+            aciklama=aciklama,
+        )
+        with self.oturum_fabrikasi() as oturum:
+            hesap, kategori = self._hesap_ve_kategori_dogrula(
+                oturum,
+                girdi.hesap_id,
+                girdi.kategori_id,
+            )
+
+        tutar_metni = kurus_tl_bicimle(girdi.tutar_kurus)
+        yon_metni = "Gelir" if kategori.tur == "gelir" else "Gider"
+        tarih_metni = girdi.tarih.isoformat()
+        gosterim = {
+            "Hesap": hesap.ad,
+            "Kategori": kategori.ad,
+            "Tür": yon_metni,
+            "Tutar": tutar_metni,
+            "Tarih": tarih_metni,
+        }
+        if girdi.aciklama:
+            gosterim["Açıklama"] = girdi.aciklama
+
+        return EylemTaslagi(
+            eylem_turu="islem_olustur",
+            ozet=(
+                f"{hesap.ad} hesabına {tutar_metni} tutarında "
+                f"{kategori.ad} ({kategori.tur}) işlemi eklenecek."
+            ),
+            yuk={
+                "hesap_id": hesap.id,
+                "kategori_id": kategori.id,
+                "tutar_kurus": girdi.tutar_kurus,
+                "tarih": tarih_metni,
+                "aciklama": girdi.aciklama,
+            },
+            gosterim_alanlari=gosterim,
+        )
+
+    def butce_taslagi_hazirla(
+        self,
+        kategori_id: int,
+        ay: str,
+        sinir_kurus: int,
+    ) -> EylemTaslagi:
+        """Veritabanına yazmadan bütçe oluşturma veya güncelleme taslağı hazırlar."""
+        girdi: ButceOlusturGirdisi = _sema_dogrula(
+            ButceOlusturGirdisi,
+            kategori_id=kategori_id,
+            ay=ay,
+            sinir_kurus=sinir_kurus,
+        )
+        _ay_coz_veya_hata(girdi.ay)
+
+        with self.oturum_fabrikasi() as oturum:
+            try:
+                kategori = KategoriServisi(oturum, self.kullanici_id).erisilebilir_getir(
+                    girdi.kategori_id
+                )
+            except HTTPException as hata:
+                raise AracHatasi(hata.status_code, str(hata.detail)) from hata
+
+            if kategori.tur != "gider":
+                raise AracHatasi(422, "Bütçe yalnızca gider kategorileri için tanımlanabilir.")
+
+            mevcut = oturum.scalar(
+                select(Butce).where(
+                    Butce.kullanici_id == self.kullanici_id,
+                    Butce.kategori_id == kategori.id,
+                    Butce.ay == girdi.ay,
+                )
+            )
+
+        yeni_metin = kurus_tl_bicimle(girdi.sinir_kurus)
+        if mevcut is None:
+            return EylemTaslagi(
+                eylem_turu="butce_olustur",
+                ozet=(
+                    f"{girdi.ay} dönemi {kategori.ad} kategorisi için "
+                    f"{yeni_metin} tutarında bütçe oluşturulacak."
+                ),
+                yuk={
+                    "kategori_id": kategori.id,
+                    "ay": girdi.ay,
+                    "sinir_kurus": girdi.sinir_kurus,
+                },
+                gosterim_alanlari={
+                    "Kategori": kategori.ad,
+                    "Dönem": girdi.ay,
+                    "Bütçe Sınırı": yeni_metin,
+                },
+            )
+
+        eski_metin = kurus_tl_bicimle(mevcut.sinir_kurus)
+        return EylemTaslagi(
+            eylem_turu="butce_guncelle",
+            ozet=(
+                f"{girdi.ay} dönemi {kategori.ad} bütçesi "
+                f"{eski_metin} → {yeni_metin} olarak güncellenecek."
+            ),
+            yuk={
+                "mevcut_butce_id": mevcut.id,
+                "kategori_id": kategori.id,
+                "ay": girdi.ay,
+                "eski_sinir_kurus": mevcut.sinir_kurus,
+                "yeni_sinir_kurus": girdi.sinir_kurus,
+            },
+            gosterim_alanlari={
+                "Kategori": kategori.ad,
+                "Dönem": girdi.ay,
+                "Mevcut Sınır": eski_metin,
+                "Yeni Sınır": yeni_metin,
+            },
+        )
+
+    def tekrarlayan_islem_taslagi_hazirla(
+        self,
+        hesap_id: int,
+        kategori_id: int,
+        tutar_kurus: int,
+        gun: int,
+        baslangic_ayi: str,
+        bitis_ayi: str | None = None,
+        aciklama: str = "",
+    ) -> EylemTaslagi:
+        """Veritabanına yazmadan tekrarlayan işlem kuralı taslağını doğrular ve hazırlar."""
+        girdi: TekrarlayanIslemGirdisi = _sema_dogrula(
+            TekrarlayanIslemGirdisi,
+            hesap_id=hesap_id,
+            kategori_id=kategori_id,
+            tutar_kurus=tutar_kurus,
+            gun=gun,
+            baslangic_ayi=baslangic_ayi,
+            bitis_ayi=bitis_ayi,
+            aciklama=aciklama,
+        )
+        try:
+            TekrarlayanIslemServisi._ay_araligi_dogrula(girdi.baslangic_ayi, girdi.bitis_ayi)
+        except HTTPException as hata:
+            raise AracHatasi(hata.status_code, str(hata.detail)) from hata
+
+        with self.oturum_fabrikasi() as oturum:
+            hesap, kategori = self._hesap_ve_kategori_dogrula(
+                oturum,
+                girdi.hesap_id,
+                girdi.kategori_id,
+            )
+            try:
+                TekrarlayanIslemServisi(oturum, self.kullanici_id)._yinelenen_kural_kontrolu(girdi)
+            except HTTPException as hata:
+                raise AracHatasi(hata.status_code, str(hata.detail)) from hata
+
+        tutar_metni = kurus_tl_bicimle(girdi.tutar_kurus)
+        yon_metni = "Gelir" if kategori.tur == "gelir" else "Gider"
+        gosterim = {
+            "Hesap": hesap.ad,
+            "Kategori": kategori.ad,
+            "Tür": yon_metni,
+            "Tutar": tutar_metni,
+            "Gün": f"Her ayın {girdi.gun}. günü",
+            "Başlangıç Ayı": girdi.baslangic_ayi,
+            "Bitiş Ayı": girdi.bitis_ayi or "Süresiz",
+        }
+        if girdi.aciklama:
+            gosterim["Açıklama"] = girdi.aciklama
+
+        return EylemTaslagi(
+            eylem_turu="tekrarlayan_olustur",
+            ozet=(
+                f"{hesap.ad} hesabında her ayın {girdi.gun}. günü {tutar_metni} tutarında "
+                f"{kategori.ad} ({kategori.tur}) tekrarlayan kuralı oluşturulacak."
+            ),
+            yuk={
+                "hesap_id": hesap.id,
+                "kategori_id": kategori.id,
+                "tutar_kurus": girdi.tutar_kurus,
+                "gun": girdi.gun,
+                "baslangic_ayi": girdi.baslangic_ayi,
+                "bitis_ayi": girdi.bitis_ayi,
+                "aciklama": girdi.aciklama,
+                "etkin": girdi.etkin,
+            },
+            gosterim_alanlari=gosterim,
+        )
+
+    def eylem_yurut(self, taslak: EylemTaslagi) -> EylemSonucu:
+        """Onaylanan yazma taslağını LLM çağrısı olmadan deterministik olarak veritabanına işler."""
+        try:
+            with self.oturum_fabrikasi() as oturum:
+                if taslak.eylem_turu == "islem_olustur":
+                    girdi = IslemOlusturGirdisi.model_validate(taslak.yuk)
+                    kayit = IslemServisi(oturum, self.kullanici_id).olustur(girdi)
+                    return EylemSonucu(
+                        basarili=True,
+                        eylem_turu=taslak.eylem_turu,
+                        kayit_id=kayit.id,
+                        mesaj=f"İşlem kaydedildi ({kurus_tl_bicimle(kayit.tutar_kurus)}).",
+                    )
+                if taslak.eylem_turu == "butce_olustur":
+                    girdi = ButceOlusturGirdisi.model_validate(taslak.yuk)
+                    kayit = ButceServisi(oturum, self.kullanici_id).olustur(girdi)
+                    return EylemSonucu(
+                        basarili=True,
+                        eylem_turu=taslak.eylem_turu,
+                        kayit_id=kayit.id,
+                        mesaj=(
+                            f"{kayit.ay} {kayit.kategori_ad} bütçesi oluşturuldu "
+                            f"({kurus_tl_bicimle(kayit.sinir_kurus)})."
+                        ),
+                    )
+                if taslak.eylem_turu == "butce_guncelle":
+                    butce_id = taslak.yuk.get("mevcut_butce_id")
+                    if isinstance(butce_id, bool) or not isinstance(butce_id, int) or butce_id <= 0:
+                        raise AracHatasi(422, "Güncellenecek bütçe kimliği geçersiz.")
+                    girdi = ButceGuncelleGirdisi.model_validate(
+                        {"sinir_kurus": taslak.yuk.get("yeni_sinir_kurus")}
+                    )
+                    kayit = ButceServisi(oturum, self.kullanici_id).guncelle(butce_id, girdi)
+                    return EylemSonucu(
+                        basarili=True,
+                        eylem_turu=taslak.eylem_turu,
+                        kayit_id=kayit.id,
+                        mesaj=(
+                            f"{kayit.ay} {kayit.kategori_ad} bütçesi güncellendi "
+                            f"({kurus_tl_bicimle(kayit.sinir_kurus)})."
+                        ),
+                    )
+                if taslak.eylem_turu == "tekrarlayan_olustur":
+                    girdi = TekrarlayanIslemGirdisi.model_validate(taslak.yuk)
+                    kayit = TekrarlayanIslemServisi(oturum, self.kullanici_id).olustur(girdi)
+                    return EylemSonucu(
+                        basarili=True,
+                        eylem_turu=taslak.eylem_turu,
+                        kayit_id=kayit.id,
+                        mesaj=(
+                            "Tekrarlayan işlem kuralı oluşturuldu "
+                            f"({kurus_tl_bicimle(kayit.tutar_kurus)})."
+                        ),
+                    )
+                raise AracHatasi(422, f"Desteklenmeyen eylem türü: {taslak.eylem_turu}")
+        except AracHatasi as hata:
+            return EylemSonucu(
+                basarili=False,
+                eylem_turu=taslak.eylem_turu,
+                kayit_id=None,
+                mesaj=hata.mesaj,
+                hata_kodu=hata.durum_kodu,
+            )
+        except HTTPException as hata:
+            return EylemSonucu(
+                basarili=False,
+                eylem_turu=taslak.eylem_turu,
+                kayit_id=None,
+                mesaj=str(hata.detail),
+                hata_kodu=hata.status_code,
+            )
+        except ValidationError as hata:
+            return EylemSonucu(
+                basarili=False,
+                eylem_turu=taslak.eylem_turu,
+                kayit_id=None,
+                mesaj=_pydantic_hata_mesaji(hata),
+                hata_kodu=422,
+            )
