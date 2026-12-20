@@ -1,8 +1,10 @@
-import { Link, NavLink, Outlet } from 'react-router'
+import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useOturum } from '../kancalar/useOturum'
 
 export function UygulamaYerlesimi() {
   const { kullanici, cikisYap } = useOturum()
+  const { pathname } = useLocation()
+  const asistanSayfasiMi = pathname === '/asistan'
 
   return (
     <div className="kabuk">
@@ -54,6 +56,14 @@ export function UygulamaYerlesimi() {
               >
                 Tekrarlayan
               </NavLink>
+              <NavLink
+                to="/asistan"
+                className={({ isActive }) =>
+                  isActive ? 'gezinme-baglanti etkin' : 'gezinme-baglanti'
+                }
+              >
+                Asistan
+              </NavLink>
               {kullanici?.rol === 'yonetici' && (
                 <NavLink
                   to="/yonetim"
@@ -83,7 +93,7 @@ export function UygulamaYerlesimi() {
         </div>
       </header>
 
-      <main className="sayfa">
+      <main className={asistanSayfasiMi ? 'sayfa sayfa-asistan' : 'sayfa'}>
         <Outlet />
       </main>
     </div>
