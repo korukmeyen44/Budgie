@@ -28,6 +28,14 @@ class Ayarlar(BaseSettings):
         "http://localhost:5173,http://127.0.0.1:5173,"
         "http://localhost:4173,http://127.0.0.1:4173"
     )
+    llm_saglayici: str = "gemini"
+    gemini_api_key: str = ""
+    gemini_hizli_model: str = "gemini-2.5-flash"
+    gemini_guclu_model: str = "gemini-2.5-pro"
+    asistan_checkpoint_db_yolu: str = str(SUNUCU_DIZINI / "budgie_asistan_checkpoint.db")
+    asistan_hiz_siniri: int = Field(default=15, ge=1)
+    asistan_hiz_pencere_saniye: int = Field(default=60, ge=1)
+    asistan_zaman_asimi_saniye: int = Field(default=60, ge=5)
 
     @property
     def cors_koken_listesi(self) -> list[str]:

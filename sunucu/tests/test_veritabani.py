@@ -59,6 +59,8 @@ def test_tablolar_indeksler_ve_foreign_keys_etkin(test_motoru, oturum: Session) 
         "islemler",
         "butceler",
         "tekrarlayan_islemler",
+        "asistan_oturumlari",
+        "asistan_mesajlari",
     }
 
     aktarma_indeksleri = {idx["name"] for idx in denetci.get_indexes("ice_aktarmalar")}
@@ -91,6 +93,15 @@ def test_tablolar_indeksler_ve_foreign_keys_etkin(test_motoru, oturum: Session) 
         "ix_tekrarlayan_hesap_id",
         "ix_tekrarlayan_kategori_id",
     }.issubset(tekrarlayan_indeksleri)
+
+    asistan_oturum_indeksleri = {idx["name"] for idx in denetci.get_indexes("asistan_oturumlari")}
+    assert "ix_asistan_oturumlari_kullanici_guncellenme" in asistan_oturum_indeksleri
+
+    asistan_mesaj_indeksleri = {idx["name"] for idx in denetci.get_indexes("asistan_mesajlari")}
+    assert {
+        "ix_asistan_mesajlari_oturum_id",
+        "ix_asistan_mesajlari_kullanici_id",
+    }.issubset(asistan_mesaj_indeksleri)
 
     # SQLite bağlantısında yabancı anahtar denetiminin açık (1) olduğunu doğrular.
     fk_durumu = oturum.execute(text("PRAGMA foreign_keys")).scalar_one()

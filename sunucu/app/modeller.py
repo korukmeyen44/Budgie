@@ -12,6 +12,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -81,6 +82,16 @@ class Kullanici(TabanModel):
         cascade="all, delete-orphan",
         passive_deletes=True,
         overlaps="hesap,tekrarlayan_islemler",
+    )
+    asistan_oturumlari: Mapped[list["AsistanOturumu"]] = relationship(
+        back_populates="kullanici",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    asistan_mesajlari: Mapped[list["AsistanMesaji"]] = relationship(
+        back_populates="kullanici",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
 
 
@@ -460,3 +471,77 @@ class TekrarlayanIslem(TabanModel):
         overlaps="kullanici,tekrarlayan_islemler",
     )
     kategori: Mapped["Kategori"] = relationship(back_populates="tekrarlayan_islemler")
+
+
+class AsistanOturumu(TabanModel):
+    """Kullanıcıya ait yapay zekâ asistan sohbet oturumu (LangGraph thread_id)."""
+
+    __tablename__ = "asistan_oturumlari"
+    __table_args__ = (
+        Index(
+            "ix_asistan_oturumlari_kullanici_guncellenme",
+            "kullanici_id",
+            "guncellenme_zamani",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    kullanici_id: Mapped[int] = mapped_column(
+        ForeignKey("kullanicilar.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    baslik: Mapped[str] = mapped_column(
+        String(160),
+        nullable=False,
+        default="Yeni Sohbet",
+        server_default="Yeni Sohbet",
+    )
+    olusturulma_zamani: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    guncellenme_zamani: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+    kullanici: Mapped["Kullanici"] = relationship(back_populates="asistan_oturumlari")
+    mesajlar: Mapped[list["AsistanMesaji"]] = relationship(
+        back_populates="oturum",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class AsistanMesaji(TabanModel):
+    """Asistan oturumundaki kullanıcı veya asistan mesajı ve opsiyonel HITL taslağı."""
+
+    __tablename__ = "asistan_mesajlari"
+    __table_args__ = (
+        CheckConstraint("rol IN ('kullanici', 'asistan')", name="ck_asistan_mesajlari_rol"),
+        CheckConstraint(
+            "eylem_durumu IN ('yok', 'onay_bekliyor', 'onaylandi', 'reddedildi', 'hata')",
+            name="ck_asistan_mesajlari_eylem_durumu",
+        ),
+        Index("ix_asistan_mesajlari_oturum_id", "oturum_id", "id"),
+        Index("ix_asistan_mesajlari_kullanici_id", "kullanici_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    oturum_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("asistan_oturumlari.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    kullanici_id: Mapped[int] = mapped_column(
+        ForeignKey("kullanicilar.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    rol: Mapped[str] = mapped_column(String(20), nullable=False)
+    icerik: Mapped[str] = mapped_column(Text, nullable=False)
+    iz_ozeti_json: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    eylem_taslagi_json: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    eylem_durumu: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="yok",
+        server_default="yok",
+    )
+    olusturulma_zamani: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+    oturum: Mapped["AsistanOturumu"] = relationship(back_populates="mesajlar")
+    kullanici: Mapped["Kullanici"] = relationship(back_populates="asistan_mesajlari")

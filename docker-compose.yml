@@ -8,6 +8,11 @@ services:
       VERITABANI_URL: sqlite:////app/veri/budgie.db
       SECRET_KEY: ${SECRET_KEY:-docker-gelistirme-icin-degistir-en-az-32-karakter}
       CORS_KOKENLERI: http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173,http://127.0.0.1:5173
+      ASISTAN_CHECKPOINT_DB_YOLU: /app/veri/budgie_asistan_checkpoint.db
+      LLM_SAGLAYICI: ${LLM_SAGLAYICI:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_HIZLI_MODEL: ${GEMINI_HIZLI_MODEL:-gemini-2.5-flash}
+      GEMINI_GUCLU_MODEL: ${GEMINI_GUCLU_MODEL:-gemini-2.5-pro}
     volumes:
       - budgie_veri:/app/veri
     restart: unless-stopped
