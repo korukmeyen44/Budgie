@@ -1,3 +1,4 @@
+import logging
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -8,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .asistan.depolama import CheckpointYoneticisi
+from .asistan.gunluk import olay_logla
 from .asistan.yonlendirici import (
     checkpoint_yoneticisi_getir,
     oturum_kilitleri_birak_hepsi,
@@ -36,6 +38,7 @@ from .modeller import (
 from .semalar import CamelModel
 from .veritabani import veritabani_oturumu
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["kimlik"])
 
 
@@ -176,6 +179,14 @@ def hesabimi_sil(
     )
     alindi, edinilen_idleri = oturum_kilitleri_edin_hepsi(thread_ids)
     if not alindi:
+        olay_logla(
+            logger,
+            logging.WARNING,
+            "hesap_silme_oturum_kilitli",
+            "Aktif asistan işlemi nedeniyle hesap silme reddedildi.",
+            kullanici_id=kullanici_id,
+            oturum_sayisi=len(thread_ids),
+        )
         raise HTTPException(
             status_code=409,
             detail=(
@@ -193,6 +204,15 @@ def hesabimi_sil(
             ).all()
         )
         if set(guncel_thread_ids) != set(thread_ids):
+            olay_logla(
+                logger,
+                logging.WARNING,
+                "hesap_silme_yaris_durumu",
+                "Kilit alımı sırasında yeni asistan oturumu açıldığı için hesap silme iptal edildi.",
+                kullanici_id=kullanici_id,
+                onceki_sayisi=len(thread_ids),
+                guncel_sayisi=len(guncel_thread_ids),
+            )
             raise HTTPException(
                 status_code=409,
                 detail=(
@@ -205,6 +225,15 @@ def hesabimi_sil(
         try:
             checkpoint_yoneticisi.threadleri_sil(guncel_thread_ids)
         except Exception as hata:
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "hesap_silme_checkpoint_hatasi",
+                "Hesap silme sırasında asistan checkpoint kayıtları temizlenemedi.",
+                exc_info=True,
+                kullanici_id=kullanici_id,
+                oturum_sayisi=len(guncel_thread_ids),
+            )
             raise HTTPException(
                 status_code=500,
                 detail="Sohbet geçmişi temizlenemediği için hesap silme tamamlanamadı.",

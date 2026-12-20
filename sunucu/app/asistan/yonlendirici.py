@@ -6,12 +6,15 @@ from datetime import UTC, datetime
 import json
 import logging
 import threading
+import time
 from typing import Annotated, Any
 import uuid
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Response
 from fastapi.responses import StreamingResponse
+from pydantic import ValidationError
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ..ayarlar import ayarlar
@@ -21,6 +24,8 @@ from ..veritabani import motor, veritabani_oturumu
 from .araclar import OturumFabrikasi
 from .depolama import CheckpointYoneticisi
 from .graf import AsistanGrafi
+from .gunluk import olay_logla
+from .hatalar import AsistanDepolamaHatasi, AsistanHatasi, llm_hatasini_siniflandir
 from .llm import GeminiModelSaglayici
 from .semalar import (
     EylemDurumu,
@@ -137,7 +142,22 @@ def checkpoint_yoneticisi_getir() -> CheckpointYoneticisi:
     global _checkpoint_yoneticisi
     with _checkpoint_kilidi:
         if _checkpoint_yoneticisi is None:
-            _checkpoint_yoneticisi = CheckpointYoneticisi(ayarlar.asistan_checkpoint_db_yolu)
+            try:
+                _checkpoint_yoneticisi = CheckpointYoneticisi(ayarlar.asistan_checkpoint_db_yolu)
+            except AsistanDepolamaHatasi as hata:
+                olay_logla(
+                    logger,
+                    logging.ERROR,
+                    "checkpoint_baslatma_hatasi",
+                    "Asistan oturum belleği başlatılamadı.",
+                    exc_info=True,
+                    db_yolu=ayarlar.asistan_checkpoint_db_yolu,
+                    detay=hata.detay,
+                )
+                raise HTTPException(
+                    status_code=503,
+                    detail="Asistan oturum belleği başlatılamadı.",
+                ) from hata
         return _checkpoint_yoneticisi
 
 
@@ -148,6 +168,12 @@ def checkpoint_yoneticisini_kapat() -> None:
         if _checkpoint_yoneticisi is not None:
             _checkpoint_yoneticisi.kapat()
             _checkpoint_yoneticisi = None
+            olay_logla(
+                logger,
+                logging.INFO,
+                "checkpoint_yoneticisi_kapatildi",
+                "Paylaşılan checkpoint yöneticisi kapatıldı.",
+            )
         _asistan_grafi = None
         _graf_checkpointer_ref = None
 
@@ -199,16 +225,54 @@ def _metin_kisalt(metin: str, maks_uzunluk: int) -> str:
     return temiz[: maks_uzunluk - 1].rstrip() + "…"
 
 
-def _iz_ozeti_coz(ham: str | None) -> IzOzeti | None:
-    if not ham:
-        return None
-    return IzOzeti.model_validate(json.loads(ham))
+def _gecen_ms(baslangic: float) -> int:
+    return int((time.monotonic() - baslangic) * 1000)
 
 
-def _eylem_taslagi_coz(ham: str | None) -> EylemTaslagi | None:
+def _iz_ozeti_coz(
+    ham: str | None,
+    *,
+    mesaj_id: int | None = None,
+    oturum_id: str | None = None,
+) -> IzOzeti | None:
     if not ham:
         return None
-    return EylemTaslagi.model_validate(json.loads(ham))
+    try:
+        return IzOzeti.model_validate(json.loads(ham))
+    except (json.JSONDecodeError, ValidationError, TypeError):
+        olay_logla(
+            logger,
+            logging.ERROR,
+            "iz_ozeti_cozme_hatasi",
+            "Kayıtlı analiz izi JSON verisi çözümlenemedi.",
+            exc_info=True,
+            mesaj_id=mesaj_id,
+            oturum_id=oturum_id,
+        )
+        return None
+
+
+def _eylem_taslagi_coz(
+    ham: str | None,
+    *,
+    mesaj_id: int | None = None,
+    oturum_id: str | None = None,
+) -> EylemTaslagi | None:
+    if not ham:
+        return None
+    try:
+        return EylemTaslagi.model_validate(json.loads(ham))
+    except (json.JSONDecodeError, ValidationError, TypeError):
+        olay_logla(
+            logger,
+            logging.ERROR,
+            "eylem_taslagi_cozme_hatasi",
+            "Kayıtlı eylem taslağı JSON verisi çözümlenemedi.",
+            exc_info=True,
+            mesaj_id=mesaj_id,
+            oturum_id=oturum_id,
+        )
+        return None
 
 
 def _mesaj_ciktisi_olustur(kayit: AsistanMesaji) -> MesajCiktisi:
@@ -216,8 +280,16 @@ def _mesaj_ciktisi_olustur(kayit: AsistanMesaji) -> MesajCiktisi:
         id=kayit.id,
         rol=kayit.rol,  # type: ignore[arg-type]
         icerik=kayit.icerik,
-        iz_ozeti=_iz_ozeti_coz(kayit.iz_ozeti_json),
-        eylem_taslagi=_eylem_taslagi_coz(kayit.eylem_taslagi_json),
+        iz_ozeti=_iz_ozeti_coz(
+            kayit.iz_ozeti_json,
+            mesaj_id=kayit.id,
+            oturum_id=kayit.oturum_id,
+        ),
+        eylem_taslagi=_eylem_taslagi_coz(
+            kayit.eylem_taslagi_json,
+            mesaj_id=kayit.id,
+            oturum_id=kayit.oturum_id,
+        ),
         eylem_durumu=kayit.eylem_durumu,  # type: ignore[arg-type]
         olusturulma_zamani=kayit.olusturulma_zamani,
     )
@@ -238,6 +310,14 @@ def _oturum_al_ve_dogrula(
         sorgu = sorgu.execution_options(populate_existing=True)
     kayit = oturum.scalar(sorgu)
     if kayit is None:
+        olay_logla(
+            logger,
+            logging.WARNING,
+            "oturum_bulunamadi",
+            "Asistan oturumu bulunamadı veya kullanıcıya ait değil.",
+            oturum_id=oturum_id,
+            kullanici_id=kullanici_id,
+        )
         raise HTTPException(status_code=404, detail="Asistan oturumu bulunamadı.")
     return kayit
 
@@ -266,6 +346,16 @@ def _hiz_siniri_denetle(kullanici_id: int) -> None:
         ayarlar.asistan_hiz_pencere_saniye,
     )
     if not izinli:
+        olay_logla(
+            logger,
+            logging.WARNING,
+            "hiz_siniri_asildi",
+            "Kullanıcı asistan hız sınırını aştı.",
+            kullanici_id=kullanici_id,
+            sinir=ayarlar.asistan_hiz_siniri,
+            pencere_saniye=ayarlar.asistan_hiz_pencere_saniye,
+            kalan_saniye=kalan_saniye,
+        )
         raise HTTPException(
             status_code=429,
             detail="Çok fazla asistan isteği. Lütfen biraz bekleyip tekrar deneyin.",
@@ -276,14 +366,43 @@ def _hiz_siniri_denetle(kullanici_id: int) -> None:
 def _yapilandirma_denetle() -> None:
     saglayici = ayarlar.llm_saglayici.strip().casefold()
     if saglayici and saglayici != "gemini":
+        olay_logla(
+            logger,
+            logging.ERROR,
+            "yapilandirma_eksik_veya_gecersiz",
+            "Desteklenmeyen LLM sağlayıcısı yapılandırılmış.",
+            saglayici=ayarlar.llm_saglayici,
+            neden="desteklenmeyen_saglayici",
+        )
         raise HTTPException(
             status_code=503,
             detail=f"Desteklenmeyen LLM sağlayıcısı: '{ayarlar.llm_saglayici}'.",
         )
     if not ayarlar.gemini_api_key.strip():
+        olay_logla(
+            logger,
+            logging.ERROR,
+            "yapilandirma_eksik_veya_gecersiz",
+            "GEMINI_API_KEY tanımlı değil.",
+            saglayici=saglayici or "gemini",
+            neden="api_anahtari_eksik",
+        )
         raise HTTPException(
             status_code=503,
             detail="GEMINI_API_KEY tanımlı değil. Asistanı kullanmak için API anahtarı ayarlayın.",
+        )
+    if not ayarlar.gemini_hizli_model.strip() or not ayarlar.gemini_guclu_model.strip():
+        olay_logla(
+            logger,
+            logging.ERROR,
+            "yapilandirma_eksik_veya_gecersiz",
+            "Gemini model adları eksik.",
+            saglayici=saglayici or "gemini",
+            neden="model_adi_eksik",
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Asistan model yapılandırması eksik. GEMINI_HIZLI_MODEL ve GEMINI_GUCLU_MODEL ayarlayın.",
         )
 
 
@@ -298,51 +417,86 @@ def oturumlari_listele(
     oturum: Annotated[Session, Depends(veritabani_oturumu)],
 ) -> list[OturumOzetiCiktisi]:
     """Kullanıcının asistan oturumlarını en güncel olandan başlayarak listeler."""
-    kayitlar = list(
-        oturum.scalars(
-            select(AsistanOturumu)
-            .where(AsistanOturumu.kullanici_id == kullanici.id)
-            .order_by(AsistanOturumu.guncellenme_zamani.desc(), AsistanOturumu.id.desc())
-        ).all()
-    )
-    if not kayitlar:
-        return []
+    bas = time.monotonic()
+    try:
+        kayitlar = list(
+            oturum.scalars(
+                select(AsistanOturumu)
+                .where(AsistanOturumu.kullanici_id == kullanici.id)
+                .order_by(AsistanOturumu.guncellenme_zamani.desc(), AsistanOturumu.id.desc())
+            ).all()
+        )
+        if not kayitlar:
+            olay_logla(
+                logger,
+                logging.DEBUG,
+                "oturumlar_listelendi",
+                "Kullanıcının asistan oturumları listelendi.",
+                kullanici_id=kullanici.id,
+                oturum_sayisi=0,
+                sure_ms=_gecen_ms(bas),
+            )
+            return []
 
-    oturum_idleri = [k.id for k in kayitlar]
+        oturum_idleri = [k.id for k in kayitlar]
 
-    bekleyen_idler = set(
-        oturum.scalars(
-            select(AsistanMesaji.oturum_id)
+        bekleyen_idler = set(
+            oturum.scalars(
+                select(AsistanMesaji.oturum_id)
+                .where(
+                    AsistanMesaji.kullanici_id == kullanici.id,
+                    AsistanMesaji.oturum_id.in_(oturum_idleri),
+                    AsistanMesaji.eylem_durumu == "onay_bekliyor",
+                )
+                .distinct()
+            ).all()
+        )
+
+        son_id_alt_sorgusu = (
+            select(func.max(AsistanMesaji.id).label("son_id"))
             .where(
                 AsistanMesaji.kullanici_id == kullanici.id,
                 AsistanMesaji.oturum_id.in_(oturum_idleri),
-                AsistanMesaji.eylem_durumu == "onay_bekliyor",
             )
-            .distinct()
-        ).all()
-    )
-
-    son_id_alt_sorgusu = (
-        select(func.max(AsistanMesaji.id).label("son_id"))
-        .where(
-            AsistanMesaji.kullanici_id == kullanici.id,
-            AsistanMesaji.oturum_id.in_(oturum_idleri),
+            .group_by(AsistanMesaji.oturum_id)
+            .subquery()
         )
-        .group_by(AsistanMesaji.oturum_id)
-        .subquery()
-    )
-    son_mesajlar = list(
-        oturum.scalars(
-            select(AsistanMesaji).join(
-                son_id_alt_sorgusu,
-                AsistanMesaji.id == son_id_alt_sorgusu.c.son_id,
-            )
-        ).all()
-    )
-    son_ozet_haritasi = {
-        m.oturum_id: _metin_kisalt(m.icerik, _MAKS_OZET_UZUNLUGU) for m in son_mesajlar
-    }
+        son_mesajlar = list(
+            oturum.scalars(
+                select(AsistanMesaji).join(
+                    son_id_alt_sorgusu,
+                    AsistanMesaji.id == son_id_alt_sorgusu.c.son_id,
+                )
+            ).all()
+        )
+        son_ozet_haritasi = {
+            m.oturum_id: _metin_kisalt(m.icerik, _MAKS_OZET_UZUNLUGU) for m in son_mesajlar
+        }
+    except SQLAlchemyError as hata:
+        olay_logla(
+            logger,
+            logging.ERROR,
+            "oturumlar_listeleme_hatasi",
+            "Asistan oturumları listelenirken veritabanı hatası oluştu.",
+            exc_info=True,
+            kullanici_id=kullanici.id,
+            sure_ms=_gecen_ms(bas),
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Asistan oturumları şu anda yüklenemiyor.",
+        ) from hata
 
+    olay_logla(
+        logger,
+        logging.DEBUG,
+        "oturumlar_listelendi",
+        "Kullanıcının asistan oturumları listelendi.",
+        kullanici_id=kullanici.id,
+        oturum_sayisi=len(kayitlar),
+        bekleyen_onay_sayisi=len(bekleyen_idler),
+        sure_ms=_gecen_ms(bas),
+    )
     return [
         OturumOzetiCiktisi(
             id=k.id,
@@ -371,9 +525,34 @@ def oturum_olustur(
         olusturulma_zamani=simdi,
         guncellenme_zamani=simdi,
     )
-    oturum.add(kayit)
-    oturum.commit()
-    oturum.refresh(kayit)
+    try:
+        oturum.add(kayit)
+        oturum.commit()
+        oturum.refresh(kayit)
+    except SQLAlchemyError as hata:
+        oturum.rollback()
+        olay_logla(
+            logger,
+            logging.ERROR,
+            "oturum_olusturma_hatasi",
+            "Yeni asistan oturumu oluşturulamadı.",
+            exc_info=True,
+            kullanici_id=kullanici.id,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Yeni asistan oturumu oluşturulamadı.",
+        ) from hata
+
+    olay_logla(
+        logger,
+        logging.INFO,
+        "oturum_olusturuldu",
+        "Yeni asistan oturumu oluşturuldu.",
+        oturum_id=kayit.id,
+        kullanici_id=kullanici.id,
+        ozel_baslik=bool(girdi.baslik),
+    )
     return OturumOzetiCiktisi(
         id=kayit.id,
         baslik=kayit.baslik,
@@ -391,6 +570,7 @@ def oturum_detayi_getir(
     oturum: Annotated[Session, Depends(veritabani_oturumu)],
 ) -> OturumDetayCiktisi:
     """Seçili oturumun üst bilgisini ve kronolojik mesaj geçmişini döndürür."""
+    bas = time.monotonic()
     kayit = _oturum_al_ve_dogrula(oturum, oturum_id, kullanici.id)
     mesajlar = list(
         oturum.scalars(
@@ -401,6 +581,16 @@ def oturum_detayi_getir(
             )
             .order_by(AsistanMesaji.id.asc())
         ).all()
+    )
+    olay_logla(
+        logger,
+        logging.DEBUG,
+        "oturum_detayi_getirildi",
+        "Asistan oturum detayı getirildi.",
+        oturum_id=oturum_id,
+        kullanici_id=kullanici.id,
+        mesaj_sayisi=len(mesajlar),
+        sure_ms=_gecen_ms(bas),
     )
     return OturumDetayCiktisi(
         id=kayit.id,
@@ -419,9 +609,19 @@ def oturum_sil(
     checkpointer: Annotated[CheckpointYoneticisi, Depends(checkpoint_yoneticisi_getir)],
 ) -> Response:
     """Oturumu, mesajlarını ve ilgili LangGraph checkpoint durumunu kalıcı siler."""
+    bas = time.monotonic()
     kullanici_id = kullanici.id
     _oturum_al_ve_dogrula(oturum, oturum_id, kullanici_id)
     if not _oturum_kilitleri.edin(oturum_id):
+        olay_logla(
+            logger,
+            logging.WARNING,
+            "oturum_kilitli",
+            "Aktif işlem nedeniyle oturum silinemedi.",
+            islem="oturum_sil",
+            oturum_id=oturum_id,
+            kullanici_id=kullanici_id,
+        )
         raise HTTPException(status_code=409, detail=_MESGUL_OTURUM_MESAJI)
 
     try:
@@ -429,24 +629,59 @@ def oturum_sil(
         try:
             checkpointer.thread_sil(oturum_id)
         except Exception as hata:
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "oturum_checkpoint_silme_hatasi",
+                "Oturum checkpoint kayıtları temizlenemedi.",
+                exc_info=True,
+                oturum_id=oturum_id,
+                kullanici_id=kullanici_id,
+            )
             raise HTTPException(
                 status_code=500,
                 detail="Oturum geçmişi temizlenemediği için silme tamamlanamadı.",
             ) from hata
 
-        oturum.execute(
-            delete(AsistanMesaji).where(
-                AsistanMesaji.oturum_id == oturum_id,
-                AsistanMesaji.kullanici_id == kullanici_id,
+        try:
+            oturum.execute(
+                delete(AsistanMesaji).where(
+                    AsistanMesaji.oturum_id == oturum_id,
+                    AsistanMesaji.kullanici_id == kullanici_id,
+                )
             )
-        )
-        oturum.execute(
-            delete(AsistanOturumu).where(
-                AsistanOturumu.id == oturum_id,
-                AsistanOturumu.kullanici_id == kullanici_id,
+            oturum.execute(
+                delete(AsistanOturumu).where(
+                    AsistanOturumu.id == oturum_id,
+                    AsistanOturumu.kullanici_id == kullanici_id,
+                )
             )
+            oturum.commit()
+        except SQLAlchemyError as hata:
+            oturum.rollback()
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "oturum_veritabani_silme_hatasi",
+                "Oturum veritabanı kayıtları silinemedi.",
+                exc_info=True,
+                oturum_id=oturum_id,
+                kullanici_id=kullanici_id,
+            )
+            raise HTTPException(
+                status_code=500,
+                detail="Oturum kayıtları silinirken veritabanı hatası oluştu.",
+            ) from hata
+
+        olay_logla(
+            logger,
+            logging.INFO,
+            "oturum_silindi",
+            "Asistan oturumu ve checkpoint kayıtları silindi.",
+            oturum_id=oturum_id,
+            kullanici_id=kullanici_id,
+            sure_ms=_gecen_ms(bas),
         )
-        oturum.commit()
         return Response(status_code=204)
     finally:
         _oturum_kilitleri.birak(oturum_id)
@@ -466,12 +701,29 @@ def mesaj_gonder(
     kullanici_id = kullanici.id
     _oturum_al_ve_dogrula(oturum, oturum_id, kullanici_id)
     if not _oturum_kilitleri.edin(oturum_id):
+        olay_logla(
+            logger,
+            logging.WARNING,
+            "oturum_kilitli",
+            "Aktif işlem nedeniyle yeni mesaj kabul edilmedi.",
+            islem="mesaj_gonder",
+            oturum_id=oturum_id,
+            kullanici_id=kullanici_id,
+        )
         raise HTTPException(status_code=409, detail=_MESGUL_OTURUM_MESAJI)
 
     kilit_akisa_devredildi = False
     try:
         oturum_kaydi = _oturum_al_ve_dogrula(oturum, oturum_id, kullanici_id, yenile=True)
         if _bekleyen_onay_mesaji_bul(oturum, oturum_id, kullanici_id) is not None:
+            olay_logla(
+                logger,
+                logging.WARNING,
+                "bekleyen_onay_engeli",
+                "Onay bekleyen eylem varken yeni mesaj gönderimi reddedildi.",
+                oturum_id=oturum_id,
+                kullanici_id=kullanici_id,
+            )
             raise HTTPException(
                 status_code=409,
                 detail="Bu oturumda onay bekleyen bir eylem var. Lütfen önce onaylayın veya reddedin.",
@@ -493,23 +745,52 @@ def mesaj_gonder(
         )
 
         simdi = _simdi_utc()
-        if mevcut_kullanici_mesaj_sayisi == 0 and oturum_kaydi.baslik == _VARSAYILAN_BASLIK:
+        ilk_mesaj = mevcut_kullanici_mesaj_sayisi == 0
+        if ilk_mesaj and oturum_kaydi.baslik == _VARSAYILAN_BASLIK:
             oturum_kaydi.baslik = _metin_kisalt(girdi.mesaj, _MAKS_BASLIK_UZUNLUGU)
         oturum_kaydi.guncellenme_zamani = simdi
 
-        oturum.add(
-            AsistanMesaji(
+        try:
+            oturum.add(
+                AsistanMesaji(
+                    oturum_id=oturum_id,
+                    kullanici_id=kullanici_id,
+                    rol="kullanici",
+                    icerik=girdi.mesaj,
+                    eylem_durumu="yok",
+                    olusturulma_zamani=simdi,
+                )
+            )
+            oturum.commit()
+        except SQLAlchemyError as hata:
+            oturum.rollback()
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "kullanici_mesaji_kayit_hatasi",
+                "Kullanıcı mesajı veritabanına kaydedilemedi.",
+                exc_info=True,
                 oturum_id=oturum_id,
                 kullanici_id=kullanici_id,
-                rol="kullanici",
-                icerik=girdi.mesaj,
-                eylem_durumu="yok",
-                olusturulma_zamani=simdi,
             )
+            raise HTTPException(
+                status_code=503,
+                detail="Mesajınız kaydedilemedi. Lütfen tekrar deneyin.",
+            ) from hata
+
+        olay_logla(
+            logger,
+            logging.INFO,
+            "kullanici_mesaji_kaydedildi",
+            "Kullanıcı mesajı kaydedildi ve SSE akışı başlatılıyor.",
+            oturum_id=oturum_id,
+            kullanici_id=kullanici_id,
+            mesaj_uzunlugu=len(girdi.mesaj),
+            ilk_mesaj=ilk_mesaj,
         )
-        oturum.commit()
 
         def olay_akisi() -> Iterator[str]:
+            akis_bas = time.monotonic()
             bekleyen_taslak: dict[str, Any] | None = None
             try:
                 for olay in graf.calistir(
@@ -524,39 +805,100 @@ def mesaj_gonder(
                             bekleyen_taslak = taslak_degeri
                         continue
 
+                    if olay.tur == "hata":
+                        olay_logla(
+                            logger,
+                            logging.WARNING,
+                            "sse_hata_gonderildi",
+                            "SSE akışı hata olayı iletildi.",
+                            oturum_id=oturum_id,
+                            kullanici_id=kullanici_id,
+                            hata_kodu=olay.veri.get("kod"),
+                            sure_ms=_gecen_ms(akis_bas),
+                        )
+                        yield _sse_olay_bicimle(olay.tur, olay.veri)
+                        continue
+
                     if olay.tur == "tamamlandi":
                         iz_ozeti_veri = olay.veri.get("izOzeti")
                         eylem_durumu = str(olay.veri.get("eylemDurumu") or "yok")
                         yanit_metni = str(olay.veri.get("metin") or "")
                         kayit_zamani = _simdi_utc()
 
-                        with oturum_fabrikasi() as db:
-                            aktif_oturum = db.get(AsistanOturumu, oturum_id)
-                            if aktif_oturum is None:
-                                return
-                            asistan_mesaji = AsistanMesaji(
+                        try:
+                            with oturum_fabrikasi() as db:
+                                aktif_oturum = db.get(AsistanOturumu, oturum_id)
+                                if aktif_oturum is None:
+                                    olay_logla(
+                                        logger,
+                                        logging.WARNING,
+                                        "akis_oturum_bulunamadi",
+                                        "Yanıt kaydedilirken oturum bulunamadı.",
+                                        oturum_id=oturum_id,
+                                        kullanici_id=kullanici_id,
+                                    )
+                                    yield _sse_olay_bicimle(
+                                        "hata",
+                                        {
+                                            "kod": "oturum_bulunamadi",
+                                            "mesaj": "Oturum artık mevcut olmadığı için yanıt kaydedilemedi.",
+                                        },
+                                    )
+                                    return
+                                asistan_mesaji = AsistanMesaji(
+                                    oturum_id=oturum_id,
+                                    kullanici_id=kullanici_id,
+                                    rol="asistan",
+                                    icerik=yanit_metni,
+                                    iz_ozeti_json=(
+                                        json.dumps(iz_ozeti_veri, ensure_ascii=False)
+                                        if iz_ozeti_veri is not None
+                                        else None
+                                    ),
+                                    eylem_taslagi_json=(
+                                        json.dumps(bekleyen_taslak, ensure_ascii=False)
+                                        if bekleyen_taslak is not None
+                                        else None
+                                    ),
+                                    eylem_durumu=eylem_durumu,
+                                    olusturulma_zamani=kayit_zamani,
+                                )
+                                db.add(asistan_mesaji)
+                                aktif_oturum.guncellenme_zamani = kayit_zamani
+                                db.commit()
+                                db.refresh(asistan_mesaji)
+                                mesaj_id = asistan_mesaji.id
+                        except SQLAlchemyError:
+                            olay_logla(
+                                logger,
+                                logging.ERROR,
+                                "asistan_mesaji_kayit_hatasi",
+                                "Asistan yanıtı veritabanına kaydedilemedi.",
+                                exc_info=True,
                                 oturum_id=oturum_id,
                                 kullanici_id=kullanici_id,
-                                rol="asistan",
-                                icerik=yanit_metni,
-                                iz_ozeti_json=(
-                                    json.dumps(iz_ozeti_veri, ensure_ascii=False)
-                                    if iz_ozeti_veri is not None
-                                    else None
-                                ),
-                                eylem_taslagi_json=(
-                                    json.dumps(bekleyen_taslak, ensure_ascii=False)
-                                    if bekleyen_taslak is not None
-                                    else None
-                                ),
-                                eylem_durumu=eylem_durumu,
-                                olusturulma_zamani=kayit_zamani,
+                                sure_ms=_gecen_ms(akis_bas),
                             )
-                            db.add(asistan_mesaji)
-                            aktif_oturum.guncellenme_zamani = kayit_zamani
-                            db.commit()
-                            db.refresh(asistan_mesaji)
-                            mesaj_id = asistan_mesaji.id
+                            yield _sse_olay_bicimle(
+                                "hata",
+                                {
+                                    "kod": "depolama_hatasi",
+                                    "mesaj": "Asistan yanıtı veritabanına kaydedilemedi.",
+                                },
+                            )
+                            return
+
+                        olay_logla(
+                            logger,
+                            logging.INFO,
+                            "sse_akis_tamamlandi",
+                            "Asistan SSE akışı tamamlandı.",
+                            oturum_id=oturum_id,
+                            kullanici_id=kullanici_id,
+                            mesaj_id=mesaj_id,
+                            eylem_durumu=eylem_durumu,
+                            sure_ms=_gecen_ms(akis_bas),
+                        )
 
                         if bekleyen_taslak is not None:
                             yield _sse_olay_bicimle(
@@ -578,13 +920,42 @@ def mesaj_gonder(
                         continue
 
                     yield _sse_olay_bicimle(olay.tur, olay.veri)
+            except GeneratorExit:
+                olay_logla(
+                    logger,
+                    logging.INFO,
+                    "sse_istemci_baglantisi_kesildi",
+                    "İstemci SSE akış bağlantısını kapattı.",
+                    oturum_id=oturum_id,
+                    kullanici_id=kullanici_id,
+                    sure_ms=_gecen_ms(akis_bas),
+                )
+                raise
             except Exception as hata:  # noqa: BLE001
-                logger.exception("Asistan SSE akışı hatası: %s", hata)
+                sinifli = llm_hatasini_siniflandir(hata)
+                olay_logla(
+                    logger,
+                    logging.ERROR,
+                    "sse_akis_hatasi",
+                    "Asistan SSE akışı hatası.",
+                    exc_info=True,
+                    oturum_id=oturum_id,
+                    kullanici_id=kullanici_id,
+                    hata_kodu=sinifli.kod,
+                    hata_turu=type(hata).__name__,
+                    detay=sinifli.detay,
+                    sure_ms=_gecen_ms(akis_bas),
+                )
+                sse_kodu = (
+                    sinifli.kod
+                    if isinstance(hata, AsistanHatasi) or sinifli.kod != "graf_hatasi"
+                    else "akis_hatasi"
+                )
                 yield _sse_olay_bicimle(
                     "hata",
                     {
-                        "kod": "akis_hatasi",
-                        "mesaj": "Asistan yanıt akışı sırasında beklenmeyen bir hata oluştu.",
+                        "kod": sse_kodu,
+                        "mesaj": sinifli.mesaj,
                     },
                 )
             finally:
@@ -615,22 +986,54 @@ def eylem_karari_ver(
     oturum_fabrikasi: Annotated[OturumFabrikasi, Depends(asistan_oturum_fabrikasi_getir)],
 ) -> EylemKararYaniti:
     """Onay bekleyen HITL yazma taslağını onaylar veya reddeder."""
+    bas = time.monotonic()
     kullanici_id = kullanici.id
     _oturum_al_ve_dogrula(oturum, oturum_id, kullanici_id)
     if not _oturum_kilitleri.edin(oturum_id):
+        olay_logla(
+            logger,
+            logging.WARNING,
+            "oturum_kilitli",
+            "Aktif işlem nedeniyle eylem kararı kabul edilmedi.",
+            islem="eylem_karari_ver",
+            oturum_id=oturum_id,
+            kullanici_id=kullanici_id,
+        )
         raise HTTPException(status_code=409, detail=_MESGUL_OTURUM_MESAJI)
 
     try:
         _oturum_al_ve_dogrula(oturum, oturum_id, kullanici_id, yenile=True)
         bekleyen_mesaj = _bekleyen_onay_mesaji_bul(oturum, oturum_id, kullanici_id)
         if bekleyen_mesaj is None:
+            olay_logla(
+                logger,
+                logging.WARNING,
+                "bekleyen_eylem_yok",
+                "Onay bekleyen eylem bulunamadı.",
+                oturum_id=oturum_id,
+                kullanici_id=kullanici_id,
+                karar=girdi.karar,
+            )
             raise HTTPException(
                 status_code=409,
                 detail="Bu oturumda onay bekleyen eylem bulunmuyor.",
             )
 
-        taslak = _eylem_taslagi_coz(bekleyen_mesaj.eylem_taslagi_json)
+        taslak = _eylem_taslagi_coz(
+            bekleyen_mesaj.eylem_taslagi_json,
+            mesaj_id=bekleyen_mesaj.id,
+            oturum_id=oturum_id,
+        )
         if taslak is None:
+            olay_logla(
+                logger,
+                logging.WARNING,
+                "bekleyen_taslak_okunamadi",
+                "Bekleyen eylem taslağı okunamadı.",
+                oturum_id=oturum_id,
+                kullanici_id=kullanici_id,
+                mesaj_id=bekleyen_mesaj.id,
+            )
             raise HTTPException(
                 status_code=409,
                 detail="Bekleyen eylem taslağı okunamadı.",
@@ -647,7 +1050,48 @@ def eylem_karari_ver(
                 karar=girdi.karar,
             )
         except ValueError as hata:
+            olay_logla(
+                logger,
+                logging.WARNING,
+                "eylem_karari_gecersiz_durum",
+                "Eylem kararı uygulanırken geçersiz durum hatası.",
+                oturum_id=oturum_id,
+                kullanici_id=kullanici_id,
+                karar=girdi.karar,
+                hata_mesaji=str(hata),
+            )
             raise HTTPException(status_code=409, detail=str(hata)) from hata
+        except AsistanHatasi as hata:
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "eylem_karari_asistan_hatasi",
+                "Eylem kararı uygulanırken asistan hatası oluştu.",
+                exc_info=True,
+                oturum_id=oturum_id,
+                kullanici_id=kullanici_id,
+                karar=girdi.karar,
+                hata_kodu=hata.kod,
+                durum_kodu=hata.durum_kodu,
+                detay=hata.detay,
+            )
+            raise HTTPException(status_code=hata.durum_kodu, detail=hata.mesaj) from hata
+        except Exception as hata:
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "eylem_karari_beklenmeyen_hatasi",
+                "Eylem kararı uygulanırken beklenmeyen hata oluştu.",
+                exc_info=True,
+                oturum_id=oturum_id,
+                kullanici_id=kullanici_id,
+                karar=girdi.karar,
+                hata_turu=type(hata).__name__,
+            )
+            raise HTTPException(
+                status_code=500,
+                detail="Eylem kararı uygulanırken beklenmeyen bir hata oluştu.",
+            ) from hata
 
         if girdi.karar == "reddet":
             yeni_durum: EylemDurumu = "reddedildi"
@@ -672,45 +1116,75 @@ def eylem_karari_ver(
             )
 
         simdi = _simdi_utc()
-        with oturum_fabrikasi() as db:
-            taslak_kaydi = db.scalar(
-                select(AsistanMesaji).where(
-                    AsistanMesaji.id == bekleyen_mesaj_id,
-                    AsistanMesaji.oturum_id == oturum_id,
-                    AsistanMesaji.kullanici_id == kullanici_id,
+        try:
+            with oturum_fabrikasi() as db:
+                taslak_kaydi = db.scalar(
+                    select(AsistanMesaji).where(
+                        AsistanMesaji.id == bekleyen_mesaj_id,
+                        AsistanMesaji.oturum_id == oturum_id,
+                        AsistanMesaji.kullanici_id == kullanici_id,
+                    )
                 )
-            )
-            if taslak_kaydi is None or taslak_kaydi.eylem_durumu != "onay_bekliyor":
-                raise HTTPException(
-                    status_code=409,
-                    detail="Bu oturumda onay bekleyen eylem bulunmuyor.",
-                )
+                if taslak_kaydi is None or taslak_kaydi.eylem_durumu != "onay_bekliyor":
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Bu oturumda onay bekleyen eylem bulunmuyor.",
+                    )
 
-            taslak_kaydi.eylem_durumu = yeni_durum
-            sonuc_mesaji = AsistanMesaji(
+                taslak_kaydi.eylem_durumu = yeni_durum
+                sonuc_mesaji = AsistanMesaji(
+                    oturum_id=oturum_id,
+                    kullanici_id=kullanici_id,
+                    rol="asistan",
+                    icerik=sonuc_metni or nihai_sonuc.mesaj,
+                    iz_ozeti_json=json.dumps(iz_ozeti.model_dump(by_alias=True), ensure_ascii=False),
+                    eylem_taslagi_json=None,
+                    eylem_durumu="yok",
+                    olusturulma_zamani=simdi,
+                )
+                db.add(sonuc_mesaji)
+
+                oturum_kaydi = db.get(AsistanOturumu, oturum_id)
+                if oturum_kaydi is not None:
+                    oturum_kaydi.guncellenme_zamani = simdi
+
+                db.commit()
+                db.refresh(taslak_kaydi)
+                db.refresh(sonuc_mesaji)
+
+                olay_logla(
+                    logger,
+                    logging.INFO if yeni_durum != "hata" else logging.WARNING,
+                    "eylem_karari_tamamlandi",
+                    "Eylem kararı işlendi.",
+                    oturum_id=oturum_id,
+                    kullanici_id=kullanici_id,
+                    karar=girdi.karar,
+                    yeni_durum=yeni_durum,
+                    eylem_turu=nihai_sonuc.eylem_turu,
+                    kayit_id=nihai_sonuc.kayit_id,
+                    hata_kodu=nihai_sonuc.hata_kodu,
+                    sure_ms=_gecen_ms(bas),
+                )
+                return EylemKararYaniti(
+                    guncellenen_taslak_mesaji=_mesaj_ciktisi_olustur(taslak_kaydi),
+                    sonuc_mesaji=_mesaj_ciktisi_olustur(sonuc_mesaji),
+                    eylem_sonucu=nihai_sonuc,
+                )
+        except SQLAlchemyError as hata:
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "eylem_karari_kayit_hatasi",
+                "Eylem kararı sonucu veritabanına kaydedilemedi.",
+                exc_info=True,
                 oturum_id=oturum_id,
                 kullanici_id=kullanici_id,
-                rol="asistan",
-                icerik=sonuc_metni or nihai_sonuc.mesaj,
-                iz_ozeti_json=json.dumps(iz_ozeti.model_dump(by_alias=True), ensure_ascii=False),
-                eylem_taslagi_json=None,
-                eylem_durumu="yok",
-                olusturulma_zamani=simdi,
+                karar=girdi.karar,
             )
-            db.add(sonuc_mesaji)
-
-            oturum_kaydi = db.get(AsistanOturumu, oturum_id)
-            if oturum_kaydi is not None:
-                oturum_kaydi.guncellenme_zamani = simdi
-
-            db.commit()
-            db.refresh(taslak_kaydi)
-            db.refresh(sonuc_mesaji)
-
-            return EylemKararYaniti(
-                guncellenen_taslak_mesaji=_mesaj_ciktisi_olustur(taslak_kaydi),
-                sonuc_mesaji=_mesaj_ciktisi_olustur(sonuc_mesaji),
-                eylem_sonucu=nihai_sonuc,
-            )
+            raise HTTPException(
+                status_code=500,
+                detail="Eylem kararı sonucu kaydedilirken veritabanı hatası oluştu.",
+            ) from hata
     finally:
         _oturum_kilitleri.birak(oturum_id)

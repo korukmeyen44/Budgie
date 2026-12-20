@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from .asistan.gunluk import asistan_gunluklemesini_yapilandir
 from .asistan.yonlendirici import checkpoint_yoneticisini_kapat
 from .asistan.yonlendirici import router as asistan_router
 from .ayarlar import ayarlar
@@ -25,6 +26,7 @@ from .yonetim import router as yonetim_router
 
 @asynccontextmanager
 async def yasam_dongusu(_uygulama: FastAPI):
+    asistan_gunluklemesini_yapilandir(ayarlar.asistan_log_seviyesi)
     # Sunucu her açıldığında eksik tablolar varsa oluşturur; mevcut kalıcı veriye dokunmaz.
     veritabanini_olustur()
     try:

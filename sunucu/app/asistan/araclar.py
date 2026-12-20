@@ -1,15 +1,18 @@
 """MCP-hazır, framework-bağımsız salt-okunur ve deterministik simülasyon araç katmanı."""
 
 import calendar
+import logging
 import re
+import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from datetime import date
-from typing import Literal
+from typing import Literal, NoReturn
 
 from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import and_, func, or_, select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ..butceler import ButceGuncelleGirdisi, ButceOlusturGirdisi, ButceServisi
@@ -31,7 +34,10 @@ from ..tekrarlayan import (
     TekrarlayanIslemGirdisi,
     TekrarlayanIslemServisi,
 )
+from .gunluk import olay_logla
 from .semalar import EylemSonucu, EylemTaslagi
+
+logger = logging.getLogger(__name__)
 
 OturumFabrikasi = Callable[[], AbstractContextManager[Session]]
 
@@ -176,14 +182,45 @@ class TasarrufSimulasyonCiktisi(CamelModel):
     kategori_etkileri: list[KategoriKesintiEtkisi]
 
 
+def _arac_hatasi_firlat(
+    durum_kodu: int,
+    mesaj: str,
+    *,
+    arac: str,
+    kullanici_id: int | None = None,
+) -> NoReturn:
+    olay_logla(
+        logger,
+        logging.WARNING,
+        "arac_dogrulama_hatasi",
+        mesaj,
+        arac=arac,
+        kullanici_id=kullanici_id,
+        durum_kodu=durum_kodu,
+    )
+    raise AracHatasi(durum_kodu, mesaj)
+
+
+def _gecen_ms(baslangic: float) -> int:
+    return int((time.monotonic() - baslangic) * 1000)
+
+
 def guvenli_kullanici_verisi_etiketle(
     metin: str,
     maks_uzunluk: int = _MAKS_ACIKLAMA_UZUNLUGU,
 ) -> str:
     """Kullanıcı metnindeki sahte ayraçları temizler, kırpar ve güvenilmeyen veri olarak sarar."""
     temiz = metin
-    while _ETIKET_DESENI.search(temiz):
-        temiz = _ETIKET_DESENI.sub("", temiz)
+    if _ETIKET_DESENI.search(temiz):
+        olay_logla(
+            logger,
+            logging.WARNING,
+            "kullanici_verisi_etiket_temizlendi",
+            "Kullanıcı verisinde sahte <kullanici_verisi> etiketi temizlendi.",
+            uzunluk=len(metin),
+        )
+        while _ETIKET_DESENI.search(temiz):
+            temiz = _ETIKET_DESENI.sub("", temiz)
     temiz = temiz.strip()
     if len(temiz) > maks_uzunluk:
         temiz = temiz[:maks_uzunluk]
@@ -267,33 +304,156 @@ class FinansalAracServisi:
 
     def vadesi_gelenleri_hazirla(self) -> int:
         """Okuma akışı başında vadesi gelmiş tekrarlayan işlemleri bir kez üretir."""
+        bas = time.monotonic()
         hedef_ay = self.bugun_fabrikasi().strftime("%Y-%m")
-        with self.oturum_fabrikasi() as oturum:
-            yanit = TekrarlayanIslemServisi(oturum, self.kullanici_id).vadesi_gelenleri_uret(
-                hedef_ay=hedef_ay
+        try:
+            with self.oturum_fabrikasi() as oturum:
+                yanit = TekrarlayanIslemServisi(oturum, self.kullanici_id).vadesi_gelenleri_uret(
+                    hedef_ay=hedef_ay
+                )
+        except SQLAlchemyError as hata:
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "tekrarlayan_hazirlama_hatasi",
+                "Vadesi gelen tekrarlayan işlemler hazırlanırken veritabanı hatası oluştu.",
+                exc_info=True,
+                kullanici_id=self.kullanici_id,
+                hedef_ay=hedef_ay,
+                sure_ms=_gecen_ms(bas),
             )
-            return yanit.uretilen_sayisi
+            raise AracHatasi(
+                500,
+                "Tekrarlayan işlemler hazırlanırken veritabanı hatası oluştu.",
+            ) from hata
+
+        olay_logla(
+            logger,
+            logging.INFO if yanit.uretilen_sayisi > 0 else logging.DEBUG,
+            "tekrarlayan_vadesi_gelenler_hazirlandi",
+            "Vadesi gelen tekrarlayan işlemler kontrol edildi.",
+            kullanici_id=self.kullanici_id,
+            hedef_ay=hedef_ay,
+            uretilen_sayisi=yanit.uretilen_sayisi,
+            sure_ms=_gecen_ms(bas),
+        )
+        return yanit.uretilen_sayisi
 
     def hesap_bakiyelerini_getir(self) -> list[HesapCiktisi]:
         """Kullanıcının hesaplarını ve güncel kuruş bakiyelerini listeler."""
-        with self.oturum_fabrikasi() as oturum:
-            return HesapServisi(oturum, self.kullanici_id).listele()
+        bas = time.monotonic()
+        try:
+            with self.oturum_fabrikasi() as oturum:
+                hesaplar = HesapServisi(oturum, self.kullanici_id).listele()
+        except SQLAlchemyError as hata:
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "arac_veritabani_hatasi",
+                "Hesap bakiyeleri okunurken veritabanı hatası oluştu.",
+                exc_info=True,
+                arac="hesap_bakiyelerini_getir",
+                kullanici_id=self.kullanici_id,
+                sure_ms=_gecen_ms(bas),
+            )
+            raise AracHatasi(500, "Finansal veriler okunurken veritabanı hatası oluştu.") from hata
+
+        olay_logla(
+            logger,
+            logging.DEBUG,
+            "arac_hesap_bakiyeleri_okundu",
+            "Hesap bakiyeleri getirildi.",
+            kullanici_id=self.kullanici_id,
+            hesap_sayisi=len(hesaplar),
+            sure_ms=_gecen_ms(bas),
+        )
+        return hesaplar
 
     def kategorileri_listele(self, tur: KategoriTuru | None = None) -> list[KategoriCiktisi]:
         """Varsayılan ve kullanıcıya özel kategorileri (isteğe bağlı tür süzgeciyle) listeler."""
+        bas = time.monotonic()
         if tur is not None and tur not in ("gelir", "gider"):
-            raise AracHatasi(422, "Kategori türü 'gelir' veya 'gider' olmalıdır.")
-        with self.oturum_fabrikasi() as oturum:
-            return KategoriServisi(oturum, self.kullanici_id).listele(tur=tur)
+            _arac_hatasi_firlat(
+                422,
+                "Kategori türü 'gelir' veya 'gider' olmalıdır.",
+                arac="kategorileri_listele",
+                kullanici_id=self.kullanici_id,
+            )
+        try:
+            with self.oturum_fabrikasi() as oturum:
+                kategoriler = KategoriServisi(oturum, self.kullanici_id).listele(tur=tur)
+        except SQLAlchemyError as hata:
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "arac_veritabani_hatasi",
+                "Kategoriler okunurken veritabanı hatası oluştu.",
+                exc_info=True,
+                arac="kategorileri_listele",
+                kullanici_id=self.kullanici_id,
+                sure_ms=_gecen_ms(bas),
+            )
+            raise AracHatasi(500, "Finansal veriler okunurken veritabanı hatası oluştu.") from hata
+
+        olay_logla(
+            logger,
+            logging.DEBUG,
+            "arac_kategoriler_okundu",
+            "Kategoriler listelendi.",
+            kullanici_id=self.kullanici_id,
+            tur=tur,
+            kategori_sayisi=len(kategoriler),
+            sure_ms=_gecen_ms(bas),
+        )
+        return kategoriler
 
     def aylik_ozet_getir(self, ay: str) -> AylikRaporCiktisi:
         """Seçili takvim ayı (YYYY-AA) için gelir, gider, kategori ve bütçe özetini döndürür."""
-        _ay_coz_veya_hata(ay)
-        with self.oturum_fabrikasi() as oturum:
-            try:
-                return RaporServisi(oturum, self.kullanici_id).aylik_ozet(ay)
-            except HTTPException as hata:
-                raise AracHatasi(hata.status_code, str(hata.detail)) from hata
+        bas = time.monotonic()
+        try:
+            _ay_coz_veya_hata(ay)
+        except AracHatasi as hata:
+            _arac_hatasi_firlat(
+                hata.durum_kodu,
+                hata.mesaj,
+                arac="aylik_ozet_getir",
+                kullanici_id=self.kullanici_id,
+            )
+        try:
+            with self.oturum_fabrikasi() as oturum:
+                ozet = RaporServisi(oturum, self.kullanici_id).aylik_ozet(ay)
+        except HTTPException as hata:
+            _arac_hatasi_firlat(
+                hata.status_code,
+                str(hata.detail),
+                arac="aylik_ozet_getir",
+                kullanici_id=self.kullanici_id,
+            )
+        except SQLAlchemyError as hata:
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "arac_veritabani_hatasi",
+                "Aylık özet okunurken veritabanı hatası oluştu.",
+                exc_info=True,
+                arac="aylik_ozet_getir",
+                kullanici_id=self.kullanici_id,
+                ay=ay,
+                sure_ms=_gecen_ms(bas),
+            )
+            raise AracHatasi(500, "Finansal veriler okunurken veritabanı hatası oluştu.") from hata
+
+        olay_logla(
+            logger,
+            logging.DEBUG,
+            "arac_aylik_ozet_okundu",
+            "Aylık özet getirildi.",
+            kullanici_id=self.kullanici_id,
+            ay=ay,
+            islem_sayisi=ozet.islem_sayisi,
+            sure_ms=_gecen_ms(bas),
+        )
+        return ozet
 
     def donem_karsilastir(
         self,
@@ -301,24 +461,55 @@ class FinansalAracServisi:
         bitis_ay: str,
     ) -> DonemKarsilastirmaCiktisi:
         """En fazla 12 aylık pencerede aylık seri ve başlangıç-bitiş kategori değişimini hesaplar."""
-        _ay_coz_veya_hata(baslangic_ay)
-        _ay_coz_veya_hata(bitis_ay)
+        bas = time.monotonic()
+        try:
+            _ay_coz_veya_hata(baslangic_ay)
+            _ay_coz_veya_hata(bitis_ay)
+        except AracHatasi as hata:
+            _arac_hatasi_firlat(
+                hata.durum_kodu,
+                hata.mesaj,
+                arac="donem_karsilastir",
+                kullanici_id=self.kullanici_id,
+            )
         if baslangic_ay > bitis_ay:
-            raise AracHatasi(422, "Başlangıç ayı bitiş ayından büyük olamaz.")
+            _arac_hatasi_firlat(
+                422,
+                "Başlangıç ayı bitiş ayından büyük olamaz.",
+                arac="donem_karsilastir",
+                kullanici_id=self.kullanici_id,
+            )
 
         ay_sayisi = _ay_farki_dahil(baslangic_ay, bitis_ay)
         if ay_sayisi > _MAKS_DONEM_AYI:
-            raise AracHatasi(
+            _arac_hatasi_firlat(
                 422,
                 f"Dönem karşılaştırması en fazla {_MAKS_DONEM_AYI} aylık olabilir.",
+                arac="donem_karsilastir",
+                kullanici_id=self.kullanici_id,
             )
 
         aylar = _ay_listesi(baslangic_ay, bitis_ay)
         ozetler: list[AylikRaporCiktisi] = []
-        with self.oturum_fabrikasi() as oturum:
-            rapor_servisi = RaporServisi(oturum, self.kullanici_id)
-            for ay in aylar:
-                ozetler.append(rapor_servisi.aylik_ozet(ay))
+        try:
+            with self.oturum_fabrikasi() as oturum:
+                rapor_servisi = RaporServisi(oturum, self.kullanici_id)
+                for ay in aylar:
+                    ozetler.append(rapor_servisi.aylik_ozet(ay))
+        except SQLAlchemyError as hata:
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "arac_veritabani_hatasi",
+                "Dönem karşılaştırması okunurken veritabanı hatası oluştu.",
+                exc_info=True,
+                arac="donem_karsilastir",
+                kullanici_id=self.kullanici_id,
+                baslangic_ay=baslangic_ay,
+                bitis_ay=bitis_ay,
+                sure_ms=_gecen_ms(bas),
+            )
+            raise AracHatasi(500, "Finansal veriler okunurken veritabanı hatası oluştu.") from hata
 
         aylik_seri: list[DonemAylikNokta] = []
         for ozet in ozetler:
@@ -365,7 +556,7 @@ class FinansalAracServisi:
             key=lambda d: (-abs(d.fark_kurus), d.kategori_ad.casefold(), d.kategori_id)
         )
 
-        return DonemKarsilastirmaCiktisi(
+        sonuc = DonemKarsilastirmaCiktisi(
             baslangic_ay=baslangic_ay,
             bitis_ay=bitis_ay,
             ay_sayisi=ay_sayisi,
@@ -378,6 +569,19 @@ class FinansalAracServisi:
                 son_ozet.toplam_gider_kurus,
             ),
         )
+        olay_logla(
+            logger,
+            logging.DEBUG,
+            "arac_donem_karsilastirildi",
+            "Dönem karşılaştırması tamamlandı.",
+            kullanici_id=self.kullanici_id,
+            baslangic_ay=baslangic_ay,
+            bitis_ay=bitis_ay,
+            ay_sayisi=ay_sayisi,
+            kategori_sayisi=len(kategori_degisimleri),
+            sure_ms=_gecen_ms(bas),
+        )
+        return sonuc
 
     def islem_ara(
         self,
@@ -392,16 +596,42 @@ class FinansalAracServisi:
         limit: int = _MAKS_ARAMA_LIMITI,
     ) -> list[IslemAramaSatiri]:
         """Kullanıcının eşlenmemiş işlemlerini süzgeçlerle arar ve açıklamaları güvenle sarar."""
+        bas = time.monotonic()
         if baslangic_tarih is not None and bitis_tarih is not None and baslangic_tarih > bitis_tarih:
-            raise AracHatasi(422, "Başlangıç tarihi bitiş tarihinden büyük olamaz.")
+            _arac_hatasi_firlat(
+                422,
+                "Başlangıç tarihi bitiş tarihinden büyük olamaz.",
+                arac="islem_ara",
+                kullanici_id=self.kullanici_id,
+            )
         if min_kurus is not None and min_kurus < 0:
-            raise AracHatasi(422, "Minimum tutar negatif olamaz.")
+            _arac_hatasi_firlat(
+                422,
+                "Minimum tutar negatif olamaz.",
+                arac="islem_ara",
+                kullanici_id=self.kullanici_id,
+            )
         if max_kurus is not None and max_kurus < 0:
-            raise AracHatasi(422, "Maksimum tutar negatif olamaz.")
+            _arac_hatasi_firlat(
+                422,
+                "Maksimum tutar negatif olamaz.",
+                arac="islem_ara",
+                kullanici_id=self.kullanici_id,
+            )
         if min_kurus is not None and max_kurus is not None and min_kurus > max_kurus:
-            raise AracHatasi(422, "Minimum tutar maksimum tutardan büyük olamaz.")
+            _arac_hatasi_firlat(
+                422,
+                "Minimum tutar maksimum tutardan büyük olamaz.",
+                arac="islem_ara",
+                kullanici_id=self.kullanici_id,
+            )
         if tur is not None and tur not in ("gelir", "gider"):
-            raise AracHatasi(422, "Kategori türü 'gelir' veya 'gider' olmalıdır.")
+            _arac_hatasi_firlat(
+                422,
+                "Kategori türü 'gelir' veya 'gider' olmalıdır.",
+                arac="islem_ara",
+                kullanici_id=self.kullanici_id,
+            )
 
         etkin_limit = min(max(limit, 1), _MAKS_ARAMA_LIMITI)
         temiz_arama = metin_normallestir(arama_metni) if arama_metni else ""
@@ -446,8 +676,21 @@ class FinansalAracServisi:
         if not temiz_arama:
             sorgu = sorgu.limit(etkin_limit)
 
-        with self.oturum_fabrikasi() as oturum:
-            satirlar = oturum.execute(sorgu).all()
+        try:
+            with self.oturum_fabrikasi() as oturum:
+                satirlar = oturum.execute(sorgu).all()
+        except SQLAlchemyError as hata:
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "arac_veritabani_hatasi",
+                "İşlem araması sırasında veritabanı hatası oluştu.",
+                exc_info=True,
+                arac="islem_ara",
+                kullanici_id=self.kullanici_id,
+                sure_ms=_gecen_ms(bas),
+            )
+            raise AracHatasi(500, "Finansal veriler okunurken veritabanı hatası oluştu.") from hata
 
         sonuclar: list[IslemAramaSatiri] = []
         for islem, hesap_ad, kategori_ad, kategori_tur in satirlar:
@@ -471,18 +714,46 @@ class FinansalAracServisi:
             )
             if len(sonuclar) >= etkin_limit:
                 break
+        olay_logla(
+            logger,
+            logging.DEBUG,
+            "arac_islem_ara_tamamlandi",
+            "İşlem araması tamamlandı.",
+            kullanici_id=self.kullanici_id,
+            sonuc_sayisi=len(sonuclar),
+            etkin_limit=etkin_limit,
+            arama_var=bool(temiz_arama),
+            tur=tur,
+            kategori_id=kategori_id,
+            hesap_id=hesap_id,
+            sure_ms=_gecen_ms(bas),
+        )
         return sonuclar
 
     def tekrarlayan_islemleri_getir(self) -> TekrarlayanOzetCiktisi:
         """Tekrarlayan kuralları ve etkin aylık sabit gelir/gider toplamlarını döndürür."""
-        with self.oturum_fabrikasi() as oturum:
-            kurallar = TekrarlayanIslemServisi(oturum, self.kullanici_id).listele()
+        bas = time.monotonic()
+        try:
+            with self.oturum_fabrikasi() as oturum:
+                kurallar = TekrarlayanIslemServisi(oturum, self.kullanici_id).listele()
+        except SQLAlchemyError as hata:
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "arac_veritabani_hatasi",
+                "Tekrarlayan kurallar okunurken veritabanı hatası oluştu.",
+                exc_info=True,
+                arac="tekrarlayan_islemleri_getir",
+                kullanici_id=self.kullanici_id,
+                sure_ms=_gecen_ms(bas),
+            )
+            raise AracHatasi(500, "Finansal veriler okunurken veritabanı hatası oluştu.") from hata
 
         etkinler = [k for k in kurallar if k.etkin]
         etkin_gelir = sum(k.tutar_kurus for k in etkinler if k.tur == "gelir")
         etkin_gider = sum(k.tutar_kurus for k in etkinler if k.tur == "gider")
 
-        return TekrarlayanOzetCiktisi(
+        ozet = TekrarlayanOzetCiktisi(
             kurallar=kurallar,
             etkin_kural_sayisi=len(etkinler),
             pasif_kural_sayisi=len(kurallar) - len(etkinler),
@@ -490,6 +761,17 @@ class FinansalAracServisi:
             etkin_sabit_gider_kurus=etkin_gider,
             etkin_net_sabit_kurus=etkin_gelir - etkin_gider,
         )
+        olay_logla(
+            logger,
+            logging.DEBUG,
+            "arac_tekrarlayan_okundu",
+            "Tekrarlayan kurallar getirildi.",
+            kullanici_id=self.kullanici_id,
+            etkin_kural_sayisi=ozet.etkin_kural_sayisi,
+            pasif_kural_sayisi=ozet.pasif_kural_sayisi,
+            sure_ms=_gecen_ms(bas),
+        )
+        return ozet
 
     def _ilk_islem_ayi(self, oturum: Session) -> str | None:
         ilk_tarih = oturum.scalar(
@@ -604,105 +886,128 @@ class FinansalAracServisi:
 
     def ay_sonu_projeksiyonu(self, ay: str) -> AySonuProjeksiyonCiktisi:
         """Geçmiş, cari veya gelecek ay için deterministik gider ve bütçe risk projeksiyonu üretir."""
-        baslangic, bitis_haric = _ay_coz_veya_hata(ay)
+        bas = time.monotonic()
+        try:
+            baslangic, bitis_haric = _ay_coz_veya_hata(ay)
+        except AracHatasi as hata:
+            _arac_hatasi_firlat(
+                hata.durum_kodu,
+                hata.mesaj,
+                arac="ay_sonu_projeksiyonu",
+                kullanici_id=self.kullanici_id,
+            )
         aydaki_gun_sayisi = calendar.monthrange(baslangic.year, baslangic.month)[1]
         bugun = self.bugun_fabrikasi()
         bugun_ay = bugun.strftime("%Y-%m")
 
-        with self.oturum_fabrikasi() as oturum:
-            degisken_ust_tarih = bugun if ay == bugun_ay else None
-            (
-                gerceklesen_degisken,
-                degisken_kat,
-                olusturulmus_tekrarlayan,
-                tekrarlayan_kat,
-                olusturulmus_kural_idleri,
-            ) = self._ay_gider_dokumu(
-                oturum,
-                baslangic,
-                bitis_haric,
-                degisken_ust_tarih=degisken_ust_tarih,
-            )
+        try:
+            with self.oturum_fabrikasi() as oturum:
+                degisken_ust_tarih = bugun if ay == bugun_ay else None
+                (
+                    gerceklesen_degisken,
+                    degisken_kat,
+                    olusturulmus_tekrarlayan,
+                    tekrarlayan_kat,
+                    olusturulmus_kural_idleri,
+                ) = self._ay_gider_dokumu(
+                    oturum,
+                    baslangic,
+                    bitis_haric,
+                    degisken_ust_tarih=degisken_ust_tarih,
+                )
 
-            uretilmemis_tekrarlayan = 0
-            uretilmemis_kat: dict[int, int] = {}
-            uyari_mesaji: str | None = None
+                uretilmemis_tekrarlayan = 0
+                uretilmemis_kat: dict[int, int] = {}
+                uyari_mesaji: str | None = None
 
-            if ay < bugun_ay:
-                yontem: Literal[
-                    "gerceklesen",
-                    "cari_ay_ekstrapolasyon",
-                    "gelecek_ay_tahmini",
-                ] = "gerceklesen"
-                gecen_gun = aydaki_gun_sayisi
-                guven_duzeyi: Literal["dusuk", "orta", "yuksek"] = "yuksek"
-                tahmini_degisken = gerceklesen_degisken
-                tahmini_degisken_kat = dict(degisken_kat)
-            elif ay == bugun_ay:
-                yontem = "cari_ay_ekstrapolasyon"
-                gecen_gun = bugun.day
-                if gecen_gun <= 2:
+                if ay < bugun_ay:
+                    yontem: Literal[
+                        "gerceklesen",
+                        "cari_ay_ekstrapolasyon",
+                        "gelecek_ay_tahmini",
+                    ] = "gerceklesen"
+                    gecen_gun = aydaki_gun_sayisi
+                    guven_duzeyi: Literal["dusuk", "orta", "yuksek"] = "yuksek"
+                    tahmini_degisken = gerceklesen_degisken
+                    tahmini_degisken_kat = dict(degisken_kat)
+                elif ay == bugun_ay:
+                    yontem = "cari_ay_ekstrapolasyon"
+                    gecen_gun = bugun.day
+                    if gecen_gun <= 2:
+                        guven_duzeyi = "dusuk"
+                        uyari_mesaji = (
+                            "Ayın ilk 2 günündeki değişken harcamalar küçük örneklem nedeniyle "
+                            "ay sonu tahmininde yüksek belirsizlik taşır."
+                        )
+                    elif gecen_gun < 10:
+                        guven_duzeyi = "orta"
+                    else:
+                        guven_duzeyi = "yuksek"
+
+                    tahmini_degisken = (gerceklesen_degisken * aydaki_gun_sayisi) // gecen_gun
+                    tahmini_degisken_kat = {
+                        kat_id: (tutar * aydaki_gun_sayisi) // gecen_gun
+                        for kat_id, tutar in degisken_kat.items()
+                    }
+                    uretilmemis_tekrarlayan, uretilmemis_kat = self._uretilmemis_tekrarlayan_giderler(
+                        oturum,
+                        ay,
+                        olusturulmus_kural_idleri,
+                    )
+                else:
+                    yontem = "gelecek_ay_tahmini"
+                    gecen_gun = 0
                     guven_duzeyi = "dusuk"
                     uyari_mesaji = (
-                        "Ayın ilk 2 günündeki değişken harcamalar küçük örneklem nedeniyle "
-                        "ay sonu tahmininde yüksek belirsizlik taşır."
+                        "Gelecek ay tahmini son 3 tam ayın değişken gider ortalaması ile "
+                        "o ay etkin olacak tekrarlayan giderlere dayanır."
                     )
-                elif gecen_gun < 10:
-                    guven_duzeyi = "orta"
-                else:
-                    guven_duzeyi = "yuksek"
+                    son_tam_ay = _onceki_ay(bugun_ay)
+                    baz_aylar = self._tam_ay_penceresi_sec(oturum, son_tam_ay, en_fazla_ay=3)
+                    if baz_aylar:
+                        baz_baslangic, _ = _ay_coz_veya_hata(baz_aylar[0])
+                        _, baz_bitis_haric = _ay_coz_veya_hata(baz_aylar[-1])
+                        baz_degisken, baz_degisken_kat, _, _, _ = self._ay_gider_dokumu(
+                            oturum,
+                            baz_baslangic,
+                            baz_bitis_haric,
+                        )
+                        bolen = len(baz_aylar)
+                        tahmini_degisken = baz_degisken // bolen
+                        tahmini_degisken_kat = {
+                            kat_id: tutar // bolen for kat_id, tutar in baz_degisken_kat.items()
+                        }
+                    else:
+                        tahmini_degisken = 0
+                        tahmini_degisken_kat = {}
 
-                tahmini_degisken = (gerceklesen_degisken * aydaki_gun_sayisi) // gecen_gun
-                tahmini_degisken_kat = {
-                    kat_id: (tutar * aydaki_gun_sayisi) // gecen_gun
-                    for kat_id, tutar in degisken_kat.items()
-                }
-                uretilmemis_tekrarlayan, uretilmemis_kat = self._uretilmemis_tekrarlayan_giderler(
-                    oturum,
-                    ay,
-                    olusturulmus_kural_idleri,
-                )
-            else:
-                yontem = "gelecek_ay_tahmini"
-                gecen_gun = 0
-                guven_duzeyi = "dusuk"
-                uyari_mesaji = (
-                    "Gelecek ay tahmini son 3 tam ayın değişken gider ortalaması ile "
-                    "o ay etkin olacak tekrarlayan giderlere dayanır."
-                )
-                son_tam_ay = _onceki_ay(bugun_ay)
-                baz_aylar = self._tam_ay_penceresi_sec(oturum, son_tam_ay, en_fazla_ay=3)
-                if baz_aylar:
-                    baz_baslangic, _ = _ay_coz_veya_hata(baz_aylar[0])
-                    _, baz_bitis_haric = _ay_coz_veya_hata(baz_aylar[-1])
-                    baz_degisken, baz_degisken_kat, _, _, _ = self._ay_gider_dokumu(
+                    uretilmemis_tekrarlayan, uretilmemis_kat = self._uretilmemis_tekrarlayan_giderler(
                         oturum,
-                        baz_baslangic,
-                        baz_bitis_haric,
+                        ay,
+                        olusturulmus_kural_idleri,
                     )
-                    bolen = len(baz_aylar)
-                    tahmini_degisken = baz_degisken // bolen
-                    tahmini_degisken_kat = {
-                        kat_id: tutar // bolen for kat_id, tutar in baz_degisken_kat.items()
-                    }
-                else:
-                    tahmini_degisken = 0
-                    tahmini_degisken_kat = {}
 
-                uretilmemis_tekrarlayan, uretilmemis_kat = self._uretilmemis_tekrarlayan_giderler(
-                    oturum,
-                    ay,
-                    olusturulmus_kural_idleri,
-                )
-
-            butce_satirlari = oturum.execute(
-                select(Butce, Kategori.ad.label("kategori_ad"))
-                .join(Kategori, Kategori.id == Butce.kategori_id)
-                .where(
-                    Butce.kullanici_id == self.kullanici_id,
-                    Butce.ay == ay,
-                )
-            ).all()
+                butce_satirlari = oturum.execute(
+                    select(Butce, Kategori.ad.label("kategori_ad"))
+                    .join(Kategori, Kategori.id == Butce.kategori_id)
+                    .where(
+                        Butce.kullanici_id == self.kullanici_id,
+                        Butce.ay == ay,
+                    )
+                ).all()
+        except SQLAlchemyError as hata:
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "arac_veritabani_hatasi",
+                "Ay sonu projeksiyonu okunurken veritabanı hatası oluştu.",
+                exc_info=True,
+                arac="ay_sonu_projeksiyonu",
+                kullanici_id=self.kullanici_id,
+                ay=ay,
+                sure_ms=_gecen_ms(bas),
+            )
+            raise AracHatasi(500, "Finansal veriler okunurken veritabanı hatası oluştu.") from hata
 
         butce_riskleri: list[KategoriButceProjeksiyonu] = []
         for butce, kategori_ad in butce_satirlari:
@@ -735,6 +1040,29 @@ class FinansalAracServisi:
         tahmini_toplam_gider = (
             tahmini_degisken + olusturulmus_tekrarlayan + uretilmemis_tekrarlayan
         )
+        if guven_duzeyi == "dusuk":
+            olay_logla(
+                logger,
+                logging.INFO,
+                "projeksiyon_dusuk_guven",
+                "Ay sonu projeksiyonu düşük güven düzeyiyle üretildi.",
+                kullanici_id=self.kullanici_id,
+                ay=ay,
+                yontem=yontem,
+                gecen_gun=gecen_gun,
+            )
+        olay_logla(
+            logger,
+            logging.DEBUG,
+            "arac_ay_sonu_projeksiyonu_tamamlandi",
+            "Ay sonu projeksiyonu hesaplandı.",
+            kullanici_id=self.kullanici_id,
+            ay=ay,
+            yontem=yontem,
+            guven_duzeyi=guven_duzeyi,
+            butce_risk_sayisi=len(butce_riskleri),
+            sure_ms=_gecen_ms(bas),
+        )
         return AySonuProjeksiyonCiktisi(
             ay=ay,
             yontem=yontem,
@@ -758,74 +1086,115 @@ class FinansalAracServisi:
         kategori_kisinti_yuzdeleri: dict[int, int] | None = None,
     ) -> TasarrufSimulasyonCiktisi:
         """Geçmiş tam ayların değişken/tekrarlayan harcamalarına göre tasarruf simülasyonu yapar."""
+        bas = time.monotonic()
         if hedef_tutar_kurus <= 0:
-            raise AracHatasi(422, "Hedef tutar pozitif olmalıdır.")
+            _arac_hatasi_firlat(
+                422,
+                "Hedef tutar pozitif olmalıdır.",
+                arac="tasarruf_simulasyonu",
+                kullanici_id=self.kullanici_id,
+            )
         if not (1 <= vade_ay <= 120):
-            raise AracHatasi(422, "Vade 1 ile 120 ay arasında olmalıdır.")
+            _arac_hatasi_firlat(
+                422,
+                "Vade 1 ile 120 ay arasında olmalıdır.",
+                arac="tasarruf_simulasyonu",
+                kullanici_id=self.kullanici_id,
+            )
         if not (1 <= baz_ay_sayisi <= 12):
-            raise AracHatasi(422, "Baz ay sayısı 1 ile 12 arasında olmalıdır.")
+            _arac_hatasi_firlat(
+                422,
+                "Baz ay sayısı 1 ile 12 arasında olmalıdır.",
+                arac="tasarruf_simulasyonu",
+                kullanici_id=self.kullanici_id,
+            )
 
         kisintilar = dict(kategori_kisinti_yuzdeleri or {})
         for yuzde in kisintilar.values():
             if not (0 <= yuzde <= 100):
-                raise AracHatasi(422, "Kategori kesinti yüzdesi 0 ile 100 arasında olmalıdır.")
+                _arac_hatasi_firlat(
+                    422,
+                    "Kategori kesinti yüzdesi 0 ile 100 arasında olmalıdır.",
+                    arac="tasarruf_simulasyonu",
+                    kullanici_id=self.kullanici_id,
+                )
 
         bugun_ay = self.bugun_fabrikasi().strftime("%Y-%m")
         son_tam_ay = _onceki_ay(bugun_ay)
 
-        with self.oturum_fabrikasi() as oturum:
-            kategori_servisi = KategoriServisi(oturum, self.kullanici_id)
-            kategori_adlari: dict[int, str] = {}
-            for kat_id in kisintilar:
-                try:
-                    kat = kategori_servisi.erisilebilir_getir(kat_id)
-                except HTTPException as hata:
-                    raise AracHatasi(hata.status_code, str(hata.detail)) from hata
-                if kat.tur != "gider":
-                    raise AracHatasi(
-                        422,
-                        "Kesinti yüzdeleri yalnızca gider kategorilerine uygulanabilir.",
-                    )
-                kategori_adlari[kat.id] = kat.ad
+        try:
+            with self.oturum_fabrikasi() as oturum:
+                kategori_servisi = KategoriServisi(oturum, self.kullanici_id)
+                kategori_adlari: dict[int, str] = {}
+                for kat_id in kisintilar:
+                    try:
+                        kat = kategori_servisi.erisilebilir_getir(kat_id)
+                    except HTTPException as hata:
+                        _arac_hatasi_firlat(
+                            hata.status_code,
+                            str(hata.detail),
+                            arac="tasarruf_simulasyonu",
+                            kullanici_id=self.kullanici_id,
+                        )
+                    if kat.tur != "gider":
+                        _arac_hatasi_firlat(
+                            422,
+                            "Kesinti yüzdeleri yalnızca gider kategorilerine uygulanabilir.",
+                            arac="tasarruf_simulasyonu",
+                            kullanici_id=self.kullanici_id,
+                        )
+                    kategori_adlari[kat.id] = kat.ad
 
-            baz_aylar = self._tam_ay_penceresi_sec(oturum, son_tam_ay, en_fazla_ay=baz_ay_sayisi)
-            kullanilan_ay_sayisi = len(baz_aylar)
+                baz_aylar = self._tam_ay_penceresi_sec(oturum, son_tam_ay, en_fazla_ay=baz_ay_sayisi)
+                kullanilan_ay_sayisi = len(baz_aylar)
 
-            toplam_gelir = 0
-            toplam_gider = 0
-            kat_degisken: dict[int, int] = {}
-            kat_tekrarlayan: dict[int, int] = {}
+                toplam_gelir = 0
+                toplam_gider = 0
+                kat_degisken: dict[int, int] = {}
+                kat_tekrarlayan: dict[int, int] = {}
 
-            if kullanilan_ay_sayisi > 0:
-                baz_baslangic, _ = _ay_coz_veya_hata(baz_aylar[0])
-                _, baz_bitis_haric = _ay_coz_veya_hata(baz_aylar[-1])
-                satirlar = oturum.execute(
-                    select(
-                        Kategori.id,
-                        Kategori.ad,
-                        Kategori.tur,
-                        Islem.tekrarlayan_islem_id,
-                        Islem.tutar_kurus,
-                    )
-                    .join(Kategori, Kategori.id == Islem.kategori_id)
-                    .where(
-                        Islem.kullanici_id == self.kullanici_id,
-                        Islem.eslendi.is_(False),
-                        Islem.tarih >= baz_baslangic,
-                        Islem.tarih < baz_bitis_haric,
-                    )
-                ).all()
+                if kullanilan_ay_sayisi > 0:
+                    baz_baslangic, _ = _ay_coz_veya_hata(baz_aylar[0])
+                    _, baz_bitis_haric = _ay_coz_veya_hata(baz_aylar[-1])
+                    satirlar = oturum.execute(
+                        select(
+                            Kategori.id,
+                            Kategori.ad,
+                            Kategori.tur,
+                            Islem.tekrarlayan_islem_id,
+                            Islem.tutar_kurus,
+                        )
+                        .join(Kategori, Kategori.id == Islem.kategori_id)
+                        .where(
+                            Islem.kullanici_id == self.kullanici_id,
+                            Islem.eslendi.is_(False),
+                            Islem.tarih >= baz_baslangic,
+                            Islem.tarih < baz_bitis_haric,
+                        )
+                    ).all()
 
-                for kat_id, kat_ad, kat_tur, tek_id, tutar in satirlar:
-                    if kat_tur == "gelir":
-                        toplam_gelir += tutar
-                        continue
-                    toplam_gider += tutar
-                    kategori_adlari[kat_id] = kat_ad
-                    if tek_id is None:
-                        kat_degisken[kat_id] = kat_degisken.get(kat_id, 0) + tutar
-                    else:
-                        kat_tekrarlayan[kat_id] = kat_tekrarlayan.get(kat_id, 0) + tutar
+                    for kat_id, kat_ad, kat_tur, tek_id, tutar in satirlar:
+                        if kat_tur == "gelir":
+                            toplam_gelir += tutar
+                            continue
+                        toplam_gider += tutar
+                        kategori_adlari[kat_id] = kat_ad
+                        if tek_id is None:
+                            kat_degisken[kat_id] = kat_degisken.get(kat_id, 0) + tutar
+                        else:
+                            kat_tekrarlayan[kat_id] = kat_tekrarlayan.get(kat_id, 0) + tutar
+        except SQLAlchemyError as hata:
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "arac_veritabani_hatasi",
+                "Tasarruf simülasyonu verileri okunurken veritabanı hatası oluştu.",
+                exc_info=True,
+                arac="tasarruf_simulasyonu",
+                kullanici_id=self.kullanici_id,
+                sure_ms=_gecen_ms(bas),
+            )
+            raise AracHatasi(500, "Finansal veriler okunurken veritabanı hatası oluştu.") from hata
 
         if kullanilan_ay_sayisi > 0:
             aylik_ortalama_gelir = toplam_gelir // kullanilan_ay_sayisi
@@ -883,6 +1252,26 @@ class FinansalAracServisi:
             else None
         )
 
+        if kullanilan_ay_sayisi == 0:
+            olay_logla(
+                logger,
+                logging.INFO,
+                "simulasyon_gecmis_veri_yok",
+                "Tasarruf simülasyonu için geçmiş tam ay verisi bulunamadı.",
+                kullanici_id=self.kullanici_id,
+                baz_ay_sayisi=baz_ay_sayisi,
+            )
+        olay_logla(
+            logger,
+            logging.DEBUG,
+            "arac_tasarruf_simulasyonu_tamamlandi",
+            "Tasarruf simülasyonu hesaplandı.",
+            kullanici_id=self.kullanici_id,
+            kullanilan_ay_sayisi=kullanilan_ay_sayisi,
+            vade_ay=vade_ay,
+            hedefe_ulasilabilir_mi=hedefe_ulasilabilir,
+            sure_ms=_gecen_ms(bas),
+        )
         return TasarrufSimulasyonCiktisi(
             hedef_tutar_kurus=hedef_tutar_kurus,
             vade_ay=vade_ay,
@@ -923,20 +1312,41 @@ class FinansalAracServisi:
         aciklama: str = "",
     ) -> EylemTaslagi:
         """Veritabanına yazmadan yeni işlem ekleme taslağı doğrular ve hazırlar."""
-        girdi: IslemOlusturGirdisi = _sema_dogrula(
-            IslemOlusturGirdisi,
-            hesap_id=hesap_id,
-            kategori_id=kategori_id,
-            tutar_kurus=tutar_kurus,
-            tarih=tarih,
-            aciklama=aciklama,
-        )
-        with self.oturum_fabrikasi() as oturum:
-            hesap, kategori = self._hesap_ve_kategori_dogrula(
-                oturum,
-                girdi.hesap_id,
-                girdi.kategori_id,
+        bas = time.monotonic()
+        try:
+            girdi: IslemOlusturGirdisi = _sema_dogrula(
+                IslemOlusturGirdisi,
+                hesap_id=hesap_id,
+                kategori_id=kategori_id,
+                tutar_kurus=tutar_kurus,
+                tarih=tarih,
+                aciklama=aciklama,
             )
+            with self.oturum_fabrikasi() as oturum:
+                hesap, kategori = self._hesap_ve_kategori_dogrula(
+                    oturum,
+                    girdi.hesap_id,
+                    girdi.kategori_id,
+                )
+        except AracHatasi as hata:
+            _arac_hatasi_firlat(
+                hata.durum_kodu,
+                hata.mesaj,
+                arac="islem_ekleme_taslagi_hazirla",
+                kullanici_id=self.kullanici_id,
+            )
+        except SQLAlchemyError as hata:
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "arac_veritabani_hatasi",
+                "İşlem taslağı doğrulanırken veritabanı hatası oluştu.",
+                exc_info=True,
+                arac="islem_ekleme_taslagi_hazirla",
+                kullanici_id=self.kullanici_id,
+                sure_ms=_gecen_ms(bas),
+            )
+            raise AracHatasi(500, "İşlem taslağı doğrulanırken veritabanı hatası oluştu.") from hata
 
         tutar_metni = kurus_tl_bicimle(girdi.tutar_kurus)
         yon_metni = "Gelir" if kategori.tur == "gelir" else "Gider"
@@ -951,6 +1361,17 @@ class FinansalAracServisi:
         if girdi.aciklama:
             gosterim["Açıklama"] = girdi.aciklama
 
+        olay_logla(
+            logger,
+            logging.DEBUG,
+            "arac_taslak_hazirlandi",
+            "İşlem ekleme taslağı hazırlandı.",
+            kullanici_id=self.kullanici_id,
+            eylem_turu="islem_olustur",
+            hesap_id=hesap.id,
+            kategori_id=kategori.id,
+            sure_ms=_gecen_ms(bas),
+        )
         return EylemTaslagi(
             eylem_turu="islem_olustur",
             ozet=(
@@ -974,35 +1395,67 @@ class FinansalAracServisi:
         sinir_kurus: int,
     ) -> EylemTaslagi:
         """Veritabanına yazmadan bütçe oluşturma veya güncelleme taslağı hazırlar."""
-        girdi: ButceOlusturGirdisi = _sema_dogrula(
-            ButceOlusturGirdisi,
-            kategori_id=kategori_id,
-            ay=ay,
-            sinir_kurus=sinir_kurus,
-        )
-        _ay_coz_veya_hata(girdi.ay)
-
-        with self.oturum_fabrikasi() as oturum:
-            try:
-                kategori = KategoriServisi(oturum, self.kullanici_id).erisilebilir_getir(
-                    girdi.kategori_id
-                )
-            except HTTPException as hata:
-                raise AracHatasi(hata.status_code, str(hata.detail)) from hata
-
-            if kategori.tur != "gider":
-                raise AracHatasi(422, "Bütçe yalnızca gider kategorileri için tanımlanabilir.")
-
-            mevcut = oturum.scalar(
-                select(Butce).where(
-                    Butce.kullanici_id == self.kullanici_id,
-                    Butce.kategori_id == kategori.id,
-                    Butce.ay == girdi.ay,
-                )
+        bas = time.monotonic()
+        try:
+            girdi: ButceOlusturGirdisi = _sema_dogrula(
+                ButceOlusturGirdisi,
+                kategori_id=kategori_id,
+                ay=ay,
+                sinir_kurus=sinir_kurus,
             )
+            _ay_coz_veya_hata(girdi.ay)
+
+            with self.oturum_fabrikasi() as oturum:
+                try:
+                    kategori = KategoriServisi(oturum, self.kullanici_id).erisilebilir_getir(
+                        girdi.kategori_id
+                    )
+                except HTTPException as hata:
+                    raise AracHatasi(hata.status_code, str(hata.detail)) from hata
+
+                if kategori.tur != "gider":
+                    raise AracHatasi(422, "Bütçe yalnızca gider kategorileri için tanımlanabilir.")
+
+                mevcut = oturum.scalar(
+                    select(Butce).where(
+                        Butce.kullanici_id == self.kullanici_id,
+                        Butce.kategori_id == kategori.id,
+                        Butce.ay == girdi.ay,
+                    )
+                )
+        except AracHatasi as hata:
+            _arac_hatasi_firlat(
+                hata.durum_kodu,
+                hata.mesaj,
+                arac="butce_taslagi_hazirla",
+                kullanici_id=self.kullanici_id,
+            )
+        except SQLAlchemyError as hata:
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "arac_veritabani_hatasi",
+                "Bütçe taslağı doğrulanırken veritabanı hatası oluştu.",
+                exc_info=True,
+                arac="butce_taslagi_hazirla",
+                kullanici_id=self.kullanici_id,
+                sure_ms=_gecen_ms(bas),
+            )
+            raise AracHatasi(500, "Bütçe taslağı doğrulanırken veritabanı hatası oluştu.") from hata
 
         yeni_metin = kurus_tl_bicimle(girdi.sinir_kurus)
         if mevcut is None:
+            olay_logla(
+                logger,
+                logging.DEBUG,
+                "arac_taslak_hazirlandi",
+                "Bütçe oluşturma taslağı hazırlandı.",
+                kullanici_id=self.kullanici_id,
+                eylem_turu="butce_olustur",
+                kategori_id=kategori.id,
+                ay=girdi.ay,
+                sure_ms=_gecen_ms(bas),
+            )
             return EylemTaslagi(
                 eylem_turu="butce_olustur",
                 ozet=(
@@ -1022,6 +1475,18 @@ class FinansalAracServisi:
             )
 
         eski_metin = kurus_tl_bicimle(mevcut.sinir_kurus)
+        olay_logla(
+            logger,
+            logging.DEBUG,
+            "arac_taslak_hazirlandi",
+            "Bütçe güncelleme taslağı hazırlandı.",
+            kullanici_id=self.kullanici_id,
+            eylem_turu="butce_guncelle",
+            kategori_id=kategori.id,
+            ay=girdi.ay,
+            mevcut_butce_id=mevcut.id,
+            sure_ms=_gecen_ms(bas),
+        )
         return EylemTaslagi(
             eylem_turu="butce_guncelle",
             ozet=(
@@ -1054,31 +1519,55 @@ class FinansalAracServisi:
         aciklama: str = "",
     ) -> EylemTaslagi:
         """Veritabanına yazmadan tekrarlayan işlem kuralı taslağını doğrular ve hazırlar."""
-        girdi: TekrarlayanIslemGirdisi = _sema_dogrula(
-            TekrarlayanIslemGirdisi,
-            hesap_id=hesap_id,
-            kategori_id=kategori_id,
-            tutar_kurus=tutar_kurus,
-            gun=gun,
-            baslangic_ayi=baslangic_ayi,
-            bitis_ayi=bitis_ayi,
-            aciklama=aciklama,
-        )
+        bas = time.monotonic()
         try:
-            TekrarlayanIslemServisi._ay_araligi_dogrula(girdi.baslangic_ayi, girdi.bitis_ayi)
-        except HTTPException as hata:
-            raise AracHatasi(hata.status_code, str(hata.detail)) from hata
-
-        with self.oturum_fabrikasi() as oturum:
-            hesap, kategori = self._hesap_ve_kategori_dogrula(
-                oturum,
-                girdi.hesap_id,
-                girdi.kategori_id,
+            girdi: TekrarlayanIslemGirdisi = _sema_dogrula(
+                TekrarlayanIslemGirdisi,
+                hesap_id=hesap_id,
+                kategori_id=kategori_id,
+                tutar_kurus=tutar_kurus,
+                gun=gun,
+                baslangic_ayi=baslangic_ayi,
+                bitis_ayi=bitis_ayi,
+                aciklama=aciklama,
             )
             try:
-                TekrarlayanIslemServisi(oturum, self.kullanici_id)._yinelenen_kural_kontrolu(girdi)
+                TekrarlayanIslemServisi._ay_araligi_dogrula(girdi.baslangic_ayi, girdi.bitis_ayi)
             except HTTPException as hata:
                 raise AracHatasi(hata.status_code, str(hata.detail)) from hata
+
+            with self.oturum_fabrikasi() as oturum:
+                hesap, kategori = self._hesap_ve_kategori_dogrula(
+                    oturum,
+                    girdi.hesap_id,
+                    girdi.kategori_id,
+                )
+                try:
+                    TekrarlayanIslemServisi(oturum, self.kullanici_id)._yinelenen_kural_kontrolu(girdi)
+                except HTTPException as hata:
+                    raise AracHatasi(hata.status_code, str(hata.detail)) from hata
+        except AracHatasi as hata:
+            _arac_hatasi_firlat(
+                hata.durum_kodu,
+                hata.mesaj,
+                arac="tekrarlayan_islem_taslagi_hazirla",
+                kullanici_id=self.kullanici_id,
+            )
+        except SQLAlchemyError as hata:
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "arac_veritabani_hatasi",
+                "Tekrarlayan işlem taslağı doğrulanırken veritabanı hatası oluştu.",
+                exc_info=True,
+                arac="tekrarlayan_islem_taslagi_hazirla",
+                kullanici_id=self.kullanici_id,
+                sure_ms=_gecen_ms(bas),
+            )
+            raise AracHatasi(
+                500,
+                "Tekrarlayan işlem taslağı doğrulanırken veritabanı hatası oluştu.",
+            ) from hata
 
         tutar_metni = kurus_tl_bicimle(girdi.tutar_kurus)
         yon_metni = "Gelir" if kategori.tur == "gelir" else "Gider"
@@ -1094,6 +1583,17 @@ class FinansalAracServisi:
         if girdi.aciklama:
             gosterim["Açıklama"] = girdi.aciklama
 
+        olay_logla(
+            logger,
+            logging.DEBUG,
+            "arac_taslak_hazirlandi",
+            "Tekrarlayan işlem taslağı hazırlandı.",
+            kullanici_id=self.kullanici_id,
+            eylem_turu="tekrarlayan_olustur",
+            hesap_id=hesap.id,
+            kategori_id=kategori.id,
+            sure_ms=_gecen_ms(bas),
+        )
         return EylemTaslagi(
             eylem_turu="tekrarlayan_olustur",
             ozet=(
@@ -1115,21 +1615,30 @@ class FinansalAracServisi:
 
     def eylem_yurut(self, taslak: EylemTaslagi) -> EylemSonucu:
         """Onaylanan yazma taslağını LLM çağrısı olmadan deterministik olarak veritabanına işler."""
+        bas = time.monotonic()
+        olay_logla(
+            logger,
+            logging.INFO,
+            "eylem_yurutme_basladi",
+            "Onaylanan eylem yürütülüyor.",
+            kullanici_id=self.kullanici_id,
+            eylem_turu=taslak.eylem_turu,
+        )
         try:
             with self.oturum_fabrikasi() as oturum:
                 if taslak.eylem_turu == "islem_olustur":
                     girdi = IslemOlusturGirdisi.model_validate(taslak.yuk)
                     kayit = IslemServisi(oturum, self.kullanici_id).olustur(girdi)
-                    return EylemSonucu(
+                    sonuc = EylemSonucu(
                         basarili=True,
                         eylem_turu=taslak.eylem_turu,
                         kayit_id=kayit.id,
                         mesaj=f"İşlem kaydedildi ({kurus_tl_bicimle(kayit.tutar_kurus)}).",
                     )
-                if taslak.eylem_turu == "butce_olustur":
+                elif taslak.eylem_turu == "butce_olustur":
                     girdi = ButceOlusturGirdisi.model_validate(taslak.yuk)
                     kayit = ButceServisi(oturum, self.kullanici_id).olustur(girdi)
-                    return EylemSonucu(
+                    sonuc = EylemSonucu(
                         basarili=True,
                         eylem_turu=taslak.eylem_turu,
                         kayit_id=kayit.id,
@@ -1138,7 +1647,7 @@ class FinansalAracServisi:
                             f"({kurus_tl_bicimle(kayit.sinir_kurus)})."
                         ),
                     )
-                if taslak.eylem_turu == "butce_guncelle":
+                elif taslak.eylem_turu == "butce_guncelle":
                     butce_id = taslak.yuk.get("mevcut_butce_id")
                     if isinstance(butce_id, bool) or not isinstance(butce_id, int) or butce_id <= 0:
                         raise AracHatasi(422, "Güncellenecek bütçe kimliği geçersiz.")
@@ -1146,7 +1655,7 @@ class FinansalAracServisi:
                         {"sinir_kurus": taslak.yuk.get("yeni_sinir_kurus")}
                     )
                     kayit = ButceServisi(oturum, self.kullanici_id).guncelle(butce_id, girdi)
-                    return EylemSonucu(
+                    sonuc = EylemSonucu(
                         basarili=True,
                         eylem_turu=taslak.eylem_turu,
                         kayit_id=kayit.id,
@@ -1155,10 +1664,10 @@ class FinansalAracServisi:
                             f"({kurus_tl_bicimle(kayit.sinir_kurus)})."
                         ),
                     )
-                if taslak.eylem_turu == "tekrarlayan_olustur":
+                elif taslak.eylem_turu == "tekrarlayan_olustur":
                     girdi = TekrarlayanIslemGirdisi.model_validate(taslak.yuk)
                     kayit = TekrarlayanIslemServisi(oturum, self.kullanici_id).olustur(girdi)
-                    return EylemSonucu(
+                    sonuc = EylemSonucu(
                         basarili=True,
                         eylem_turu=taslak.eylem_turu,
                         kayit_id=kayit.id,
@@ -1167,8 +1676,32 @@ class FinansalAracServisi:
                             f"({kurus_tl_bicimle(kayit.tutar_kurus)})."
                         ),
                     )
-                raise AracHatasi(422, f"Desteklenmeyen eylem türü: {taslak.eylem_turu}")
+                else:
+                    raise AracHatasi(422, f"Desteklenmeyen eylem türü: {taslak.eylem_turu}")
+
+            olay_logla(
+                logger,
+                logging.INFO,
+                "eylem_yurutme_basarili",
+                "Onaylanan eylem başarıyla yürütüldü.",
+                kullanici_id=self.kullanici_id,
+                eylem_turu=taslak.eylem_turu,
+                kayit_id=sonuc.kayit_id,
+                sure_ms=_gecen_ms(bas),
+            )
+            return sonuc
         except AracHatasi as hata:
+            olay_logla(
+                logger,
+                logging.WARNING,
+                "eylem_yurutme_alan_hatasi",
+                "Eylem alan doğrulama hatasıyla reddedildi.",
+                kullanici_id=self.kullanici_id,
+                eylem_turu=taslak.eylem_turu,
+                hata_kodu=hata.durum_kodu,
+                hata_mesaji=hata.mesaj,
+                sure_ms=_gecen_ms(bas),
+            )
             return EylemSonucu(
                 basarili=False,
                 eylem_turu=taslak.eylem_turu,
@@ -1177,18 +1710,98 @@ class FinansalAracServisi:
                 hata_kodu=hata.durum_kodu,
             )
         except HTTPException as hata:
+            mesaj = str(hata.detail)
+            olay_logla(
+                logger,
+                logging.WARNING,
+                "eylem_yurutme_alan_hatasi",
+                "Eylem servis hatasıyla reddedildi.",
+                kullanici_id=self.kullanici_id,
+                eylem_turu=taslak.eylem_turu,
+                hata_kodu=hata.status_code,
+                hata_mesaji=mesaj,
+                sure_ms=_gecen_ms(bas),
+            )
             return EylemSonucu(
                 basarili=False,
                 eylem_turu=taslak.eylem_turu,
                 kayit_id=None,
-                mesaj=str(hata.detail),
+                mesaj=mesaj,
                 hata_kodu=hata.status_code,
             )
         except ValidationError as hata:
+            mesaj = _pydantic_hata_mesaji(hata)
+            olay_logla(
+                logger,
+                logging.WARNING,
+                "eylem_yurutme_alan_hatasi",
+                "Eylem yükü doğrulama hatası.",
+                kullanici_id=self.kullanici_id,
+                eylem_turu=taslak.eylem_turu,
+                hata_kodu=422,
+                hata_mesaji=mesaj,
+                sure_ms=_gecen_ms(bas),
+            )
             return EylemSonucu(
                 basarili=False,
                 eylem_turu=taslak.eylem_turu,
                 kayit_id=None,
-                mesaj=_pydantic_hata_mesaji(hata),
+                mesaj=mesaj,
                 hata_kodu=422,
+            )
+        except IntegrityError:
+            olay_logla(
+                logger,
+                logging.WARNING,
+                "eylem_yurutme_kisit_hatasi",
+                "Eylem veritabanı kısıt veya çakışma hatası verdi.",
+                exc_info=True,
+                kullanici_id=self.kullanici_id,
+                eylem_turu=taslak.eylem_turu,
+                sure_ms=_gecen_ms(bas),
+            )
+            return EylemSonucu(
+                basarili=False,
+                eylem_turu=taslak.eylem_turu,
+                kayit_id=None,
+                mesaj="Veritabanı kısıtı veya çakışma nedeniyle eylem tamamlanamadı.",
+                hata_kodu=409,
+            )
+        except SQLAlchemyError as hata:
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "eylem_yurutme_sistem_hatasi",
+                "Eylem yürütülürken veritabanı hatası oluştu.",
+                exc_info=True,
+                kullanici_id=self.kullanici_id,
+                eylem_turu=taslak.eylem_turu,
+                hata_turu=type(hata).__name__,
+                sure_ms=_gecen_ms(bas),
+            )
+            return EylemSonucu(
+                basarili=False,
+                eylem_turu=taslak.eylem_turu,
+                kayit_id=None,
+                mesaj="Eylem yürütülürken beklenmeyen bir sistem hatası oluştu.",
+                hata_kodu=500,
+            )
+        except Exception as hata:  # noqa: BLE001
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "eylem_yurutme_sistem_hatasi",
+                "Eylem yürütülürken beklenmeyen bir hata oluştu.",
+                exc_info=True,
+                kullanici_id=self.kullanici_id,
+                eylem_turu=taslak.eylem_turu,
+                hata_turu=type(hata).__name__,
+                sure_ms=_gecen_ms(bas),
+            )
+            return EylemSonucu(
+                basarili=False,
+                eylem_turu=taslak.eylem_turu,
+                kayit_id=None,
+                mesaj="Eylem yürütülürken beklenmeyen bir sistem hatası oluştu.",
+                hata_kodu=500,
             )

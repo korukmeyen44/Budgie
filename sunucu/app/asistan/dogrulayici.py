@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+import time
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -10,6 +11,8 @@ from pydantic import BaseModel
 
 from ..dokum_ayristirici import metin_normallestir
 from ..semalar import CamelModel
+from .gunluk import olay_logla
+from .hatalar import llm_hatasini_siniflandir
 
 logger = logging.getLogger(__name__)
 
@@ -204,6 +207,12 @@ def dogrula_deterministik(
 ) -> DogrulamaSonucu:
     """Boş yanıt, yasak yatırım/vergi tavsiyesi ve TL tutar uyuşmazlığını kontrol eder."""
     if not taslak_yanit or not taslak_yanit.strip():
+        olay_logla(
+            logger,
+            logging.WARNING,
+            "dogrulama_bos_yanit",
+            "Deterministik doğrulama boş yanıt nedeniyle reddetti.",
+        )
         return DogrulamaSonucu(
             onay=False,
             neden="Yanıt boş üretildi.",
@@ -213,6 +222,13 @@ def dogrula_deterministik(
     normalize_yanit = metin_normallestir(taslak_yanit)
     for desen, neden in _YASAK_KALIPLAR:
         if desen.search(normalize_yanit):
+            olay_logla(
+                logger,
+                logging.WARNING,
+                "dogrulama_yasak_kalip",
+                "Deterministik doğrulama yasak tavsiye kalıbı yakaladı.",
+                neden=neden,
+            )
             return DogrulamaSonucu(
                 onay=False,
                 neden=neden,
@@ -223,6 +239,13 @@ def dogrula_deterministik(
     if yanit_tutarlari:
         bilinen_kuruslar = _arac_kuruslarini_cikar(ham_arac_ciktilari)
         if not bilinen_kuruslar:
+            olay_logla(
+                logger,
+                logging.WARNING,
+                "dogrulama_aracsiz_tutar",
+                "Araç çıktısı olmadan parasal tutar belirtildi.",
+                tutar_sayisi=len(yanit_tutarlari),
+            )
             return DogrulamaSonucu(
                 onay=True,
                 neden="Araç çıktısı olmadan parasal tutar belirtildi.",
@@ -237,6 +260,14 @@ def dogrula_deterministik(
         ]
         if eslesmeyenler:
             ornekler = ", ".join(dict.fromkeys(eslesmeyenler[:3]))
+            olay_logla(
+                logger,
+                logging.WARNING,
+                "dogrulama_tutar_uyusmazligi",
+                "Yanıtta araç çıktılarında birebir yer almayan tutarlar bulundu.",
+                eslesmeyen_sayisi=len(eslesmeyenler),
+                ornekler=ornekler,
+            )
             return DogrulamaSonucu(
                 onay=True,
                 neden=f"Araç çıktılarında birebir yer almayan tutarlar: {ornekler}.",
@@ -246,6 +277,14 @@ def dogrula_deterministik(
                 ),
             )
 
+    olay_logla(
+        logger,
+        logging.DEBUG,
+        "dogrulama_deterministik_basarili",
+        "Deterministik doğrulama başarılı.",
+        yanit_uzunlugu=len(taslak_yanit),
+        tutar_sayisi=len(yanit_tutarlari),
+    )
     return DogrulamaSonucu(onay=True, neden="Deterministik doğrulama başarılı.")
 
 
@@ -255,9 +294,25 @@ def dogrula_llm(
     ham_arac_ciktilari: list[str],
 ) -> DogrulamaSonucu:
     """Derin analiz yanıtlarını ham araç çıktılarıyla hafif LLM üzerinden çapraz kontrol eder."""
+    bas = time.monotonic()
+    model_adi = (
+        getattr(model, "model_name", None)
+        or getattr(model, "model", None)
+        or model.__class__.__name__
+    )
     temiz_yanit = _etiketleri_temizle(taslak_yanit)
     temiz_ciktilar = [_etiketleri_temizle(c) for c in ham_arac_ciktilari]
     cikti_blogu = "\n---\n".join(temiz_ciktilar) if temiz_ciktilar else "(Araç çıktısı yok)"
+
+    olay_logla(
+        logger,
+        logging.DEBUG,
+        "dogrulama_llm_basladi",
+        "LLM çapraz doğrulaması başlatılıyor.",
+        model=model_adi,
+        yanit_uzunlugu=len(temiz_yanit),
+        arac_cikti_sayisi=len(temiz_ciktilar),
+    )
 
     mesajlar = [
         SystemMessage(content=_DOGRULAYICI_SISTEM_YONERGESI),
@@ -273,7 +328,35 @@ def dogrula_llm(
         yapisal_model = model.with_structured_output(DogrulamaYaniti)
         yanit = yapisal_model.invoke(mesajlar)
     except Exception as hata:
-        logger.warning("LLM doğrulayıcı çalıştırılamadı: %s", hata)
+        sure_ms = int((time.monotonic() - bas) * 1000)
+        sinifli = llm_hatasini_siniflandir(hata, model_adi=str(model_adi))
+        olay_logla(
+            logger,
+            logging.WARNING,
+            "dogrulama_llm_hatasi",
+            "LLM doğrulayıcı çalıştırılamadı; deterministik kontrol geçerli.",
+            exc_info=True,
+            model=model_adi,
+            hata_kodu=sinifli.kod,
+            hata_turu=type(hata).__name__,
+            sure_ms=sure_ms,
+        )
+        return DogrulamaSonucu(
+            onay=True,
+            neden="LLM doğrulayıcı geçici olarak çalıştırılamadı; deterministik kontrol geçerli.",
+            uyari_notu="Otomatik çapraz doğrulama geçici olarak tamamlanamadı; tutarları teyit edin.",
+        )
+
+    sure_ms = int((time.monotonic() - bas) * 1000)
+    if yanit is None:
+        olay_logla(
+            logger,
+            logging.WARNING,
+            "dogrulama_llm_bos_cikti",
+            "LLM doğrulayıcı boş yapısal çıktı döndürdü.",
+            model=model_adi,
+            sure_ms=sure_ms,
+        )
         return DogrulamaSonucu(
             onay=True,
             neden="LLM doğrulayıcı geçici olarak çalıştırılamadı; deterministik kontrol geçerli.",
@@ -292,6 +375,16 @@ def dogrula_llm(
 
     temiz_neden = neden.strip() or (
         "Doğrulama başarılı." if onay else "Araç çıktılarıyla tutarsızlık tespit edildi."
+    )
+    olay_logla(
+        logger,
+        logging.INFO if onay else logging.WARNING,
+        "dogrulama_llm_tamamlandi",
+        "LLM çapraz doğrulaması tamamlandı.",
+        model=model_adi,
+        onay=onay,
+        neden=temiz_neden,
+        sure_ms=sure_ms,
     )
     uyari = (
         None

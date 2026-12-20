@@ -30,7 +30,17 @@ from pydantic import BaseModel, Field, ValidationError
 from .araclar import AracHatasi, FinansalAracServisi, OturumFabrikasi
 from .depolama import CheckpointYoneticisi
 from .dogrulayici import DogrulamaSonucu, dogrula_deterministik, dogrula_llm
-from .llm import AsistanYapilandirmaHatasi, ModelSaglayici
+from .gunluk import olay_logla
+from .hatalar import (
+    AsistanCiktiHatasi,
+    AsistanDepolamaHatasi,
+    AsistanGuvenlikEngeliHatasi,
+    AsistanHatasi,
+    AsistanKotaHatasi,
+    AsistanZamanAsimiHatasi,
+    llm_hatasini_siniflandir,
+)
+from .llm import ModelSaglayici
 from .semalar import EylemSonucu, EylemTaslagi, IzAdimi, IzOzeti
 
 logger = logging.getLogger(__name__)
@@ -249,6 +259,8 @@ class _CalismaBaglami:
     def __init__(
         self,
         *,
+        calisma_id: str,
+        oturum_id: str,
         kullanici_id: int,
         oturum_fabrikasi: OturumFabrikasi,
         olay_kuyrugu: queue.Queue[GrafOlayi | object] | None,
@@ -256,6 +268,8 @@ class _CalismaBaglami:
         otel_baglami: Any,
         baslangic_monotonik: float,
     ) -> None:
+        self.calisma_id = calisma_id
+        self.oturum_id = oturum_id
         self.kullanici_id = kullanici_id
         self.oturum_fabrikasi = oturum_fabrikasi
         self.arac_servisi = FinansalAracServisi(oturum_fabrikasi, kullanici_id)
@@ -263,6 +277,15 @@ class _CalismaBaglami:
         self.iptal_olayi = iptal_olayi
         self.otel_baglami = otel_baglami
         self.baslangic_monotonik = baslangic_monotonik
+        self.son_dugum: str | None = None
+
+    def log_baglami(self, **ek: Any) -> dict[str, Any]:
+        return {
+            "calisma_id": self.calisma_id,
+            "oturum_id": self.oturum_id,
+            "kullanici_id": self.kullanici_id,
+            **ek,
+        }
 
     def olay_yay(self, tur: Literal["durum", "arac", "metin", "eylem_onayi", "tamamlandi", "hata"], veri: dict[str, Any]) -> None:
         if self.olay_kuyrugu is not None and not self.iptal_olayi.is_set():
@@ -430,6 +453,17 @@ def _arac_sar(
     def sarmal(**kwargs: Any) -> str:
         bas = time.monotonic()
         kullanilan_araclar.append(arac_adi)
+        olay_logla(
+            logger,
+            logging.DEBUG,
+            "arac_cagrisi_basladi",
+            "Araç çağrısı başlatıldı.",
+            **baglam.log_baglami(
+                dugum=dugum_adi,
+                arac=arac_adi,
+                arguman_anahtarlari=sorted(kwargs.keys()),
+            ),
+        )
         baglam.olay_yay(
             "arac",
             {"dugum": dugum_adi, "aracAdi": arac_adi, "durum": "basladi"},
@@ -444,22 +478,63 @@ def _arac_sar(
                     taslak_kutusu.append(sonuc.model_dump(mode="json"))
                 cikti_json = _json_serilestir(sonuc)
                 span.set_attribute("arac.durum", "tamamlandi")
+                sure_ms = _gecen_ms(bas)
+                olay_logla(
+                    logger,
+                    logging.INFO,
+                    "arac_cagrisi_tamamlandi",
+                    "Araç çağrısı tamamlandı.",
+                    **baglam.log_baglami(
+                        dugum=dugum_adi,
+                        arac=arac_adi,
+                        sure_ms=sure_ms,
+                        cikti_boyutu=len(cikti_json),
+                    ),
+                )
             except AracHatasi as hata:
                 cikti_json = json.dumps(
                     {"hata": True, "kod": hata.durum_kodu, "mesaj": hata.mesaj},
                     ensure_ascii=False,
                 )
                 span.set_attribute("arac.durum", "hata")
+                span.set_attribute("arac.hata_kodu", hata.durum_kodu)
+                sure_ms = _gecen_ms(bas)
+                olay_logla(
+                    logger,
+                    logging.WARNING,
+                    "arac_cagrisi_alan_hatasi",
+                    "Araç çağrısı alan hatasıyla sonuçlandı.",
+                    **baglam.log_baglami(
+                        dugum=dugum_adi,
+                        arac=arac_adi,
+                        hata_kodu=hata.durum_kodu,
+                        hata_mesaji=hata.mesaj,
+                        sure_ms=sure_ms,
+                    ),
+                )
             except Exception as hata:
-                logger.warning("Araç hatası (%s): %s", arac_adi, hata)
                 cikti_json = json.dumps(
                     {"hata": True, "kod": 500, "mesaj": "Araç çalıştırılırken hata oluştu."},
                     ensure_ascii=False,
                 )
                 span.record_exception(hata)
                 span.set_attribute("arac.durum", "hata")
+                span.set_attribute("arac.hata_kodu", 500)
+                sure_ms = _gecen_ms(bas)
+                olay_logla(
+                    logger,
+                    logging.ERROR,
+                    "arac_cagrisi_beklenmeyen_hata",
+                    "Araç çalıştırılırken beklenmeyen hata oluştu.",
+                    exc_info=True,
+                    **baglam.log_baglami(
+                        dugum=dugum_adi,
+                        arac=arac_adi,
+                        hata_turu=type(hata).__name__,
+                        sure_ms=sure_ms,
+                    ),
+                )
 
-            sure_ms = _gecen_ms(bas)
             span.set_attribute("arac.sure_ms", sure_ms)
 
         ham_ciktilar.append(cikti_json)
@@ -627,27 +702,77 @@ def _arac_dongusu_calistir(
     ]
     toplam_token = 0
     son_metin = ""
+    log_ek = baglam.log_baglami() if baglam is not None else {}
 
     for adim in range(maks_adim + 1):
         if iptal_olayi.is_set():
+            olay_logla(
+                logger,
+                logging.WARNING,
+                "arac_dongusu_iptal",
+                "Araç döngüsü iptal işareti nedeniyle durduruldu.",
+                dugum=dugum_adi,
+                adim=adim,
+                **log_ek,
+            )
             break
+        olay_logla(
+            logger,
+            logging.DEBUG,
+            "arac_dongusu_adimi",
+            "Araç döngüsü adımı çalıştırılıyor.",
+            dugum=dugum_adi,
+            adim=adim,
+            maks_adim=maks_adim,
+            token_toplam=toplam_token,
+            **log_ek,
+        )
         etkin_model = bagli_model if adim < maks_adim else model
         yanit = etkin_model.invoke(konusma)
         toplam_token += _token_sayisi_cikar(yanit)
         konusma.append(yanit)
         arac_cagrilari = (getattr(yanit, "tool_calls", None) or []) if adim < maks_adim else []
         if not arac_cagrilari:
+            if adim == maks_adim:
+                olay_logla(
+                    logger,
+                    logging.WARNING,
+                    "arac_dongusu_adim_siniri",
+                    "Maksimum araç adım sınırına ulaşıldı; son yanıt araçsız alındı.",
+                    dugum=dugum_adi,
+                    maks_adim=maks_adim,
+                    **log_ek,
+                )
             son_metin = _icerik_metni(getattr(yanit, "content", ""))
             break
 
         for cagri in arac_cagrilari:
             if iptal_olayi.is_set():
+                olay_logla(
+                    logger,
+                    logging.WARNING,
+                    "arac_dongusu_iptal",
+                    "Araç çağrısı öncesi iptal işareti algılandı.",
+                    dugum=dugum_adi,
+                    adim=adim,
+                    **log_ek,
+                )
                 break
             cagri_adi = cagri.get("name", "")
             cagri_args = cagri.get("args") or {}
             cagri_id = cagri.get("id") or str(uuid.uuid4())
             arac = arac_haritasi.get(cagri_adi)
             if arac is None:
+                olay_logla(
+                    logger,
+                    logging.WARNING,
+                    "yetkisiz_arac_cagrisi",
+                    "Model yetkisiz bir araç çağırmayı denedi ve reddedildi.",
+                    dugum=dugum_adi,
+                    arac=cagri_adi,
+                    kod=403,
+                    **log_ek,
+                )
                 sonuc_metni = json.dumps(
                     {"hata": True, "kod": 403, "mesaj": f"Yetkisiz araç: {cagri_adi}"},
                     ensure_ascii=False,
@@ -663,6 +788,17 @@ def _arac_dongusu_calistir(
                         mesaj = f"{alan}: {detay}" if alan else detay
                     else:
                         mesaj = "Geçersiz araç parametreleri."
+                    olay_logla(
+                        logger,
+                        logging.WARNING,
+                        "arac_parametre_dogrulama_hatasi",
+                        "Araç parametre şema doğrulaması başarısız oldu.",
+                        dugum=dugum_adi,
+                        arac=cagri_adi,
+                        kod=422,
+                        hata_mesaji=mesaj,
+                        **log_ek,
+                    )
                     sonuc_metni = json.dumps(
                         {"hata": True, "kod": 422, "mesaj": mesaj},
                         ensure_ascii=False,
@@ -702,6 +838,17 @@ def _arac_dongusu_calistir(
                             },
                         )
             konusma.append(ToolMessage(content=sonuc_metni, tool_call_id=cagri_id))
+
+    if not son_metin.strip() and not iptal_olayi.is_set():
+        olay_logla(
+            logger,
+            logging.WARNING,
+            "arac_dongusu_bos_metin",
+            "Araç döngüsü boş metinle tamamlandı.",
+            dugum=dugum_adi,
+            toplam_token=toplam_token,
+            **log_ek,
+        )
 
     return son_metin.strip(), toplam_token
 
@@ -766,10 +913,9 @@ class AsistanGrafi:
         self._graf = self._graf_derle()
 
     def _baglam_kaydet(self, baglam: _CalismaBaglami) -> str:
-        calisma_id = str(uuid.uuid4())
         with self._baglam_kilidi:
-            self._baglamlar[calisma_id] = baglam
-        return calisma_id
+            self._baglamlar[baglam.calisma_id] = baglam
+        return baglam.calisma_id
 
     def _baglam_al(self, config: RunnableConfig) -> _CalismaBaglami:
         configurable = config.get("configurable") or {}
@@ -777,6 +923,13 @@ class AsistanGrafi:
         with self._baglam_kilidi:
             baglam = self._baglamlar.get(str(calisma_id))
         if baglam is None:
+            olay_logla(
+                logger,
+                logging.ERROR,
+                "graf_baglam_bulunamadi",
+                "Graf çalışma bağlamı bulunamadı.",
+                calisma_id=calisma_id,
+            )
             raise RuntimeError("Graf çalışma bağlamı bulunamadı.")
         return baglam
 
@@ -786,10 +939,40 @@ class AsistanGrafi:
 
     @contextmanager
     def _dugum_izle(self, baglam: _CalismaBaglami, dugum_adi: str) -> Iterator[Any]:
+        bas = time.monotonic()
+        baglam.son_dugum = dugum_adi
+        olay_logla(
+            logger,
+            logging.DEBUG,
+            "dugum_basladi",
+            "Graf düğümü başlatıldı.",
+            **baglam.log_baglami(dugum=dugum_adi),
+        )
         token = otel_context.attach(baglam.otel_baglami)
         try:
             with _span_ac(f"budgie.asistan.dugum.{dugum_adi}", {"dugum": dugum_adi}) as span:
-                yield span
+                try:
+                    yield span
+                except Exception as exc:
+                    # LangGraph interrupt mekanizması GraphInterrupt istisnası fırlatır;
+                    # bunu hata olarak loglamıyoruz.
+                    if exc.__class__.__name__ == "GraphInterrupt":
+                        raise
+                    span.record_exception(exc)
+                    span.set_attribute("dugum.durum", "hata")
+                    olay_logla(
+                        logger,
+                        logging.ERROR,
+                        "dugum_hatasi",
+                        "Graf düğümü yürütülürken hata oluştu.",
+                        exc_info=True,
+                        **baglam.log_baglami(
+                            dugum=dugum_adi,
+                            hata_turu=type(exc).__name__,
+                            sure_ms=_gecen_ms(bas),
+                        ),
+                    )
+                    raise
         finally:
             otel_context.detach(token)
 
@@ -869,6 +1052,18 @@ class AsistanGrafi:
             karar = yapisal_model.invoke(
                 [SystemMessage(content=_YONLENDIRICI_YONERGESI), *mesaj_penceresi]
             )
+            if karar is None:
+                olay_logla(
+                    logger,
+                    logging.ERROR,
+                    "yonlendirici_bos_karar",
+                    "Yönlendirici model boş rota kararı döndürdü.",
+                    **baglam.log_baglami(model=model_adi),
+                )
+                raise AsistanCiktiHatasi(
+                    "Yönlendirici model geçerli bir rota kararı döndürmedi.",
+                    detay="RotaKarari None döndü",
+                )
             if isinstance(karar, RotaKarari):
                 rota = karar.rota
                 gerekce = karar.gerekce
@@ -880,14 +1075,48 @@ class AsistanGrafi:
                 gerekce = str(getattr(karar, "gerekce", ""))
 
             if rota not in ("kapsam_disi", "hizli_sorgu", "derin_analiz", "eylem"):
+                olay_logla(
+                    logger,
+                    logging.WARNING,
+                    "yonlendirici_gecersiz_rota",
+                    "Yönlendirici geçersiz rota döndürdü; kapsam_disi seçildi.",
+                    **baglam.log_baglami(ham_rota=rota, model=model_adi),
+                )
                 rota = "kapsam_disi"
 
             # Paralel uzman düğümlerinde SQLite kilit çakışmasını önlemek için tek kez çalıştırılır.
             if rota != "kapsam_disi":
-                baglam.arac_servisi.vadesi_gelenleri_hazirla()
+                try:
+                    baglam.arac_servisi.vadesi_gelenleri_hazirla()
+                except Exception as hata:
+                    olay_logla(
+                        logger,
+                        logging.ERROR,
+                        "vadesi_gelenler_hazirlanamadi",
+                        "Vadesi gelen tekrarlayan işlemler hazırlanamadı.",
+                        exc_info=True,
+                        **baglam.log_baglami(rota=rota, hata_turu=type(hata).__name__),
+                    )
+                    raise AsistanDepolamaHatasi(
+                        "Tekrarlayan işlemler hazırlanırken hata oluştu.",
+                        detay=str(hata),
+                    ) from hata
 
             span.set_attribute("rota", rota)
             sure_ms = _gecen_ms(bas)
+            olay_logla(
+                logger,
+                logging.INFO,
+                "yonlendirici_karari",
+                "Soru yönlendirildi.",
+                **baglam.log_baglami(
+                    rota=rota,
+                    model=model_adi,
+                    gerekce=gerekce or None,
+                    mesaj_sayisi=len(mesaj_penceresi),
+                    sure_ms=sure_ms,
+                ),
+            )
             adim = IzAdimi(
                 dugum="yonlendirici",
                 model=model_adi,
@@ -909,9 +1138,17 @@ class AsistanGrafi:
         )
         with self._dugum_izle(baglam, "kapsam_disi_yanit"):
             _metin_yay(baglam, _KAPSAM_DISI_METNI)
+            sure_ms = _gecen_ms(bas)
+            olay_logla(
+                logger,
+                logging.INFO,
+                "kapsam_disi_yanitlandi",
+                "Kapsam dışı soru standart mesajla yanıtlandı.",
+                **baglam.log_baglami(sure_ms=sure_ms),
+            )
             adim = IzAdimi(
                 dugum="kapsam_disi_yanit",
-                sure_ms=_gecen_ms(bas),
+                sure_ms=sure_ms,
             ).model_dump(mode="json")
         return {
             "taslak_yanit": _KAPSAM_DISI_METNI,
@@ -932,6 +1169,7 @@ class AsistanGrafi:
         ham_ciktilar: list[str] = []
         with self._dugum_izle(baglam, "hizli_analist"):
             model = self._model_saglayici.hizli_model_getir()
+            model_adi = _model_adi(model)
             araclar = _arac_seti_olustur(
                 baglam=baglam,
                 dugum_adi="hizli_analist",
@@ -951,11 +1189,27 @@ class AsistanGrafi:
                 kullanilan_araclar=kullanilan_araclar,
                 ham_ciktilar=ham_ciktilar,
             )
+            sure_ms = _gecen_ms(bas)
+            olay_logla(
+                logger,
+                logging.INFO,
+                "dugum_tamamlandi",
+                "Hızlı analist tamamlandı.",
+                **baglam.log_baglami(
+                    dugum="hizli_analist",
+                    model=model_adi,
+                    araclar=kullanilan_araclar,
+                    arac_sayisi=len(kullanilan_araclar),
+                    token_toplam=token,
+                    yanit_uzunlugu=len(metin),
+                    sure_ms=sure_ms,
+                ),
+            )
             adim = IzAdimi(
                 dugum="hizli_analist",
-                model=_model_adi(model),
+                model=model_adi,
                 araclar=kullanilan_araclar,
-                sure_ms=_gecen_ms(bas),
+                sure_ms=sure_ms,
             ).model_dump(mode="json")
 
         return {
@@ -979,6 +1233,7 @@ class AsistanGrafi:
         ham_ciktilar: list[str] = []
         with self._dugum_izle(baglam, "harcama_analisti"):
             model = self._model_saglayici.hizli_model_getir()
+            model_adi = _model_adi(model)
             araclar = _arac_seti_olustur(
                 baglam=baglam,
                 dugum_adi="harcama_analisti",
@@ -998,11 +1253,27 @@ class AsistanGrafi:
                 kullanilan_araclar=kullanilan_araclar,
                 ham_ciktilar=ham_ciktilar,
             )
+            sure_ms = _gecen_ms(bas)
+            olay_logla(
+                logger,
+                logging.INFO,
+                "dugum_tamamlandi",
+                "Harcama analisti tamamlandı.",
+                **baglam.log_baglami(
+                    dugum="harcama_analisti",
+                    model=model_adi,
+                    araclar=kullanilan_araclar,
+                    arac_sayisi=len(kullanilan_araclar),
+                    token_toplam=token,
+                    yanit_uzunlugu=len(bulgu),
+                    sure_ms=sure_ms,
+                ),
+            )
             adim = IzAdimi(
                 dugum="harcama_analisti",
-                model=_model_adi(model),
+                model=model_adi,
                 araclar=kullanilan_araclar,
-                sure_ms=_gecen_ms(bas),
+                sure_ms=sure_ms,
             ).model_dump(mode="json")
 
         return {
@@ -1026,6 +1297,7 @@ class AsistanGrafi:
         ham_ciktilar: list[str] = []
         with self._dugum_izle(baglam, "butce_planlayici"):
             model = self._model_saglayici.hizli_model_getir()
+            model_adi = _model_adi(model)
             araclar = _arac_seti_olustur(
                 baglam=baglam,
                 dugum_adi="butce_planlayici",
@@ -1045,11 +1317,27 @@ class AsistanGrafi:
                 kullanilan_araclar=kullanilan_araclar,
                 ham_ciktilar=ham_ciktilar,
             )
+            sure_ms = _gecen_ms(bas)
+            olay_logla(
+                logger,
+                logging.INFO,
+                "dugum_tamamlandi",
+                "Bütçe planlayıcı tamamlandı.",
+                **baglam.log_baglami(
+                    dugum="butce_planlayici",
+                    model=model_adi,
+                    araclar=kullanilan_araclar,
+                    arac_sayisi=len(kullanilan_araclar),
+                    token_toplam=token,
+                    yanit_uzunlugu=len(bulgu),
+                    sure_ms=sure_ms,
+                ),
+            )
             adim = IzAdimi(
                 dugum="butce_planlayici",
-                model=_model_adi(model),
+                model=model_adi,
                 araclar=kullanilan_araclar,
-                sure_ms=_gecen_ms(bas),
+                sure_ms=sure_ms,
             ).model_dump(mode="json")
 
         return {
@@ -1070,8 +1358,21 @@ class AsistanGrafi:
         )
         baglam.olay_yay("durum", {"dugum": "sentezleyici", "aciklama": aciklama})
         with self._dugum_izle(baglam, "sentezleyici"):
+            if duzeltme_no > 0:
+                olay_logla(
+                    logger,
+                    logging.INFO,
+                    "sentezleyici_duzeltme_basladi",
+                    "Sentezleyici doğrulama geri bildirimiyle yeniden çalıştırılıyor.",
+                    **baglam.log_baglami(
+                        duzeltme_no=duzeltme_no,
+                        dogrulama_notu=state.get("dogrulama_notu"),
+                    ),
+                )
             model = self._model_saglayici.guclu_model_getir()
-            ham_blogu = "\n---\n".join(state.get("ham_arac_ciktilari") or [])
+            model_adi = _model_adi(model)
+            ham_ciktilar = state.get("ham_arac_ciktilari") or []
+            ham_blogu = "\n---\n".join(ham_ciktilar)
             geri_bildirim = ""
             if duzeltme_no > 0 and state.get("dogrulama_notu"):
                 geri_bildirim = (
@@ -1094,10 +1395,33 @@ class AsistanGrafi:
             )
             token = _token_sayisi_cikar(yanit)
             metin = _icerik_metni(getattr(yanit, "content", "")).strip()
+            sure_ms = _gecen_ms(bas)
+            if not metin:
+                olay_logla(
+                    logger,
+                    logging.WARNING,
+                    "sentezleyici_bos_yanit",
+                    "Sentezleyici boş yanıt üretti.",
+                    **baglam.log_baglami(model=model_adi, duzeltme_no=duzeltme_no),
+                )
+            olay_logla(
+                logger,
+                logging.INFO,
+                "sentezleyici_tamamlandi",
+                "Sentezleyici tamamlandı.",
+                **baglam.log_baglami(
+                    model=model_adi,
+                    token_toplam=token,
+                    yanit_uzunlugu=len(metin),
+                    ham_cikti_sayisi=len(ham_ciktilar),
+                    duzeltme_no=duzeltme_no,
+                    sure_ms=sure_ms,
+                ),
+            )
             adim = IzAdimi(
                 dugum="sentezleyici",
-                model=_model_adi(model),
-                sure_ms=_gecen_ms(bas),
+                model=model_adi,
+                sure_ms=sure_ms,
                 not_bilgisi="düzeltme" if duzeltme_no > 0 else None,
             ).model_dump(mode="json")
 
@@ -1137,16 +1461,29 @@ class AsistanGrafi:
                         update={"uyari_notu": det_sonuc.uyari_notu}
                     )
 
+            sure_ms = _gecen_ms(bas)
             span.set_attribute("dogrulama.onay", sonuc.onay)
             adim = IzAdimi(
                 dugum="dogrulayici",
                 model=verifier_model_adi,
-                sure_ms=_gecen_ms(bas),
+                sure_ms=sure_ms,
                 not_bilgisi=sonuc.neden,
             ).model_dump(mode="json")
 
             # Derin analizde en fazla 1 kez sentezleyiciye düzeltme dönüşü yapılır.
             if not sonuc.onay and rota == "derin_analiz" and duzeltme_sayaci < _DUZELTME_UST_SINIRI:
+                olay_logla(
+                    logger,
+                    logging.WARNING,
+                    "dogrulayici_duzeltme_istedi",
+                    "Doğrulayıcı yanıtı düzeltme için sentezleyiciye geri gönderdi.",
+                    **baglam.log_baglami(
+                        rota=rota,
+                        duzeltme_sayaci=duzeltme_sayaci + 1,
+                        neden=sonuc.neden,
+                        sure_ms=sure_ms,
+                    ),
+                )
                 return Command(
                     update={
                         "duzeltme_sayaci": duzeltme_sayaci + 1,
@@ -1160,15 +1497,55 @@ class AsistanGrafi:
             if not sonuc.onay:
                 if not det_sonuc.onay:
                     nihai_metin = _YASAK_YANIT_YEDEK_METNI
+                    aksiyon = "engellendi"
                 else:
                     nihai_metin = f"{taslak}{_DOGRULAMA_UYARI_DIPNOTU}"
+                    aksiyon = "uyari_dipnotu_eklendi"
                 final_not = sonuc.neden
-            else:
-                nihai_metin = (
-                    f"{taslak}\n\n> Not: {sonuc.uyari_notu}"
-                    if sonuc.uyari_notu
-                    else taslak
+                olay_logla(
+                    logger,
+                    logging.WARNING,
+                    "dogrulayici_uyari_veya_engel",
+                    "Doğrulayıcı yanıtı onaylamadı.",
+                    **baglam.log_baglami(
+                        rota=rota,
+                        det_onay=det_sonuc.onay,
+                        nihai_onay=sonuc.onay,
+                        aksiyon=aksiyon,
+                        neden=sonuc.neden,
+                        sure_ms=sure_ms,
+                    ),
                 )
+            else:
+                if sonuc.uyari_notu:
+                    nihai_metin = f"{taslak}\n\n> Not: {sonuc.uyari_notu}"
+                    olay_logla(
+                        logger,
+                        logging.WARNING,
+                        "dogrulayici_uyari_veya_engel",
+                        "Doğrulayıcı yanıtı uyarı notuyla onayladı.",
+                        **baglam.log_baglami(
+                            rota=rota,
+                            det_onay=det_sonuc.onay,
+                            nihai_onay=sonuc.onay,
+                            aksiyon="uyari_notu_eklendi",
+                            neden=sonuc.uyari_notu,
+                            sure_ms=sure_ms,
+                        ),
+                    )
+                else:
+                    nihai_metin = taslak
+                    olay_logla(
+                        logger,
+                        logging.INFO,
+                        "dogrulayici_onaylandi",
+                        "Doğrulayıcı yanıtı onayladı.",
+                        **baglam.log_baglami(
+                            rota=rota,
+                            model=verifier_model_adi,
+                            sure_ms=sure_ms,
+                        ),
+                    )
                 final_not = sonuc.uyari_notu
 
             _metin_yay(baglam, nihai_metin)
@@ -1195,6 +1572,7 @@ class AsistanGrafi:
         taslak_kutusu: list[dict[str, Any]] = []
         with self._dugum_izle(baglam, "eylem_ajani"):
             model = self._model_saglayici.hizli_model_getir()
+            model_adi = _model_adi(model)
             araclar = _arac_seti_olustur(
                 baglam=baglam,
                 dugum_adi="eylem_ajani",
@@ -1215,11 +1593,12 @@ class AsistanGrafi:
                 kullanilan_araclar=kullanilan_araclar,
                 ham_ciktilar=ham_ciktilar,
             )
+            sure_ms = _gecen_ms(bas)
             adim = IzAdimi(
                 dugum="eylem_ajani",
-                model=_model_adi(model),
+                model=model_adi,
                 araclar=kullanilan_araclar,
-                sure_ms=_gecen_ms(bas),
+                sure_ms=sure_ms,
             ).model_dump(mode="json")
 
             hazir_taslak = taslak_kutusu[-1] if taslak_kutusu else None
@@ -1228,6 +1607,16 @@ class AsistanGrafi:
                 if metin and metin.strip():
                     det = dogrula_deterministik(metin, ham_ciktilar)
                     if not det.onay:
+                        olay_logla(
+                            logger,
+                            logging.WARNING,
+                            "eylem_taslak_metni_engellendi",
+                            "Eylem taslak açıklaması deterministik doğrulamadan geçemedi.",
+                            **baglam.log_baglami(
+                                eylem_turu=hazir_taslak.get("eylem_turu"),
+                                neden=det.neden,
+                            ),
+                        )
                         ozet_guvenli = dogrula_deterministik(varsayilan_ozet, ham_ciktilar).onay
                         ozet_metni = varsayilan_ozet if ozet_guvenli else _YASAK_YANIT_YEDEK_METNI
                         dogrulama_onayli = False
@@ -1244,6 +1633,21 @@ class AsistanGrafi:
                     ozet_metni = varsayilan_ozet
                     dogrulama_onayli = True
                     dogrulama_notu = None
+                olay_logla(
+                    logger,
+                    logging.INFO,
+                    "eylem_ajani_tamamlandi",
+                    "Eylem ajanı onay bekleyen taslak üretti.",
+                    **baglam.log_baglami(
+                        model=model_adi,
+                        taslak_hazir=True,
+                        eylem_turu=hazir_taslak.get("eylem_turu"),
+                        araclar=kullanilan_araclar,
+                        token_toplam=token,
+                        dogrulama_onayli=dogrulama_onayli,
+                        sure_ms=sure_ms,
+                    ),
+                )
                 return {
                     "eylem_taslagi": hazir_taslak,
                     "taslak_yanit": ozet_metni,
@@ -1257,6 +1661,28 @@ class AsistanGrafi:
             # Taslak yoksa (eksik/belirsiz bilgi) deterministik denetim sonrası soru sorulur.
             det = dogrula_deterministik(metin, ham_ciktilar)
             nihai_metin = metin if det.onay else _YASAK_YANIT_YEDEK_METNI
+            if not det.onay:
+                olay_logla(
+                    logger,
+                    logging.WARNING,
+                    "eylem_taslak_metni_engellendi",
+                    "Eylem ajanı yanıtı deterministik doğrulamadan geçemedi.",
+                    **baglam.log_baglami(neden=det.neden),
+                )
+            olay_logla(
+                logger,
+                logging.INFO,
+                "eylem_ajani_tamamlandi",
+                "Eylem ajanı taslak üretmeden yanıt döndürdü.",
+                **baglam.log_baglami(
+                    model=model_adi,
+                    taslak_hazir=False,
+                    araclar=kullanilan_araclar,
+                    token_toplam=token,
+                    dogrulama_onayli=det.onay,
+                    sure_ms=sure_ms,
+                ),
+            )
             _metin_yay(baglam, nihai_metin)
             return {
                 "eylem_taslagi": None,
@@ -1274,21 +1700,84 @@ class AsistanGrafi:
         state: AsistanDurumu,
         config: RunnableConfig,
     ) -> Command[Literal["eylem_yurutucu", "iptal_yaniti"]]:
+        baglam = self._baglam_al(config)
         taslak = state.get("eylem_taslagi") or {}
+        olay_logla(
+            logger,
+            logging.INFO,
+            "insan_onayi_kesinti",
+            "İnsan onayı (HITL) bekleniyor.",
+            **baglam.log_baglami(eylem_turu=taslak.get("eylem_turu")),
+        )
         karar = interrupt(taslak)
+        olay_logla(
+            logger,
+            logging.INFO,
+            "insan_onayi_devam",
+            "İnsan onayı kesintisinden devam edildi.",
+            **baglam.log_baglami(karar=karar, eylem_turu=taslak.get("eylem_turu")),
+        )
         if karar == "onayla":
             return Command(goto="eylem_yurutucu")
+        if karar != "reddet":
+            olay_logla(
+                logger,
+                logging.WARNING,
+                "insan_onayi_gecersiz_karar",
+                "Beklenmeyen onay kararı alındı; iptal dalına yönlendiriliyor.",
+                **baglam.log_baglami(karar=karar),
+            )
         return Command(goto="iptal_yaniti")
 
     def _dugum_eylem_yurutucu(self, state: AsistanDurumu, config: RunnableConfig) -> dict[str, Any]:
         baglam = self._baglam_al(config)
         bas = time.monotonic()
         with self._dugum_izle(baglam, "eylem_yurutucu"):
-            taslak = EylemTaslagi.model_validate(state["eylem_taslagi"])
+            try:
+                taslak = EylemTaslagi.model_validate(state.get("eylem_taslagi"))
+            except ValidationError as hata:
+                olay_logla(
+                    logger,
+                    logging.ERROR,
+                    "eylem_taslagi_gecersiz",
+                    "Onaylanan eylem taslağı şema doğrulamasından geçemedi.",
+                    exc_info=True,
+                    **baglam.log_baglami(),
+                )
+                raise AsistanCiktiHatasi(
+                    "Onaylanan eylem taslağı geçersiz.",
+                    detay=str(hata),
+                ) from hata
             sonuc = baglam.arac_servisi.eylem_yurut(taslak)
+            sure_ms = _gecen_ms(bas)
+            if sonuc.basarili:
+                olay_logla(
+                    logger,
+                    logging.INFO,
+                    "eylem_yurutucu_tamamlandi",
+                    "Onaylanan eylem başarıyla işlendi.",
+                    **baglam.log_baglami(
+                        eylem_turu=sonuc.eylem_turu,
+                        kayit_id=sonuc.kayit_id,
+                        sure_ms=sure_ms,
+                    ),
+                )
+            else:
+                olay_logla(
+                    logger,
+                    logging.WARNING,
+                    "eylem_yurutucu_basarisiz",
+                    "Onaylanan eylem başarısız oldu.",
+                    **baglam.log_baglami(
+                        eylem_turu=sonuc.eylem_turu,
+                        hata_kodu=sonuc.hata_kodu,
+                        hata_mesaji=sonuc.mesaj,
+                        sure_ms=sure_ms,
+                    ),
+                )
             adim = IzAdimi(
                 dugum="eylem_yurutucu",
-                sure_ms=_gecen_ms(bas),
+                sure_ms=sure_ms,
                 not_bilgisi="basarili" if sonuc.basarili else f"hata:{sonuc.hata_kodu}",
             ).model_dump(mode="json")
         return {
@@ -1303,9 +1792,17 @@ class AsistanGrafi:
         bas = time.monotonic()
         mesaj = "Eylem iptal edildi; veritabanında herhangi bir değişiklik yapılmadı."
         with self._dugum_izle(baglam, "iptal_yaniti"):
+            sure_ms = _gecen_ms(bas)
+            olay_logla(
+                logger,
+                logging.INFO,
+                "eylem_iptal_edildi",
+                "Eylem kullanıcı tarafından iptal edildi.",
+                **baglam.log_baglami(sure_ms=sure_ms),
+            )
             adim = IzAdimi(
                 dugum="iptal_yaniti",
-                sure_ms=_gecen_ms(bas),
+                sure_ms=sure_ms,
             ).model_dump(mode="json")
         return {
             "eylem_sonucu": None,
@@ -1325,9 +1822,22 @@ class AsistanGrafi:
     ) -> Iterator[GrafOlayi]:
         """Kullanıcı mesajını graf üzerinde çalıştırır ve SSE-uyumlu olaylar yayar."""
         baslangic = time.monotonic()
+        calisma_id = str(uuid.uuid4())
         olay_kuyrugu: queue.Queue[GrafOlayi | object] = queue.Queue()
         iptal_olayi = threading.Event()
         hata_kutusu: list[BaseException] = []
+
+        olay_logla(
+            logger,
+            logging.INFO,
+            "graf_calisma_basladi",
+            "Asistan graf çalışması başlatıldı.",
+            calisma_id=calisma_id,
+            oturum_id=oturum_id,
+            kullanici_id=kullanici_id,
+            mesaj_uzunlugu=len(mesaj),
+            zaman_asimi_saniye=self.zaman_asimi_saniye,
+        )
 
         tur_girisi: dict[str, Any] = {
             "mesajlar": [HumanMessage(content=mesaj)],
@@ -1347,10 +1857,12 @@ class AsistanGrafi:
 
         with _span_ac(
             "budgie.asistan.graf",
-            {"oturum.id": oturum_id, "islem": "calistir"},
+            {"oturum.id": oturum_id, "calisma.id": calisma_id, "islem": "calistir"},
         ) as graf_span:
             otel_baglami = otel_context.get_current()
             baglam = _CalismaBaglami(
+                calisma_id=calisma_id,
+                oturum_id=oturum_id,
                 kullanici_id=kullanici_id,
                 oturum_fabrikasi=oturum_fabrikasi,
                 olay_kuyrugu=olay_kuyrugu,
@@ -1358,7 +1870,7 @@ class AsistanGrafi:
                 otel_baglami=otel_baglami,
                 baslangic_monotonik=baslangic,
             )
-            calisma_id = self._baglam_kaydet(baglam)
+            self._baglam_kaydet(baglam)
             config: RunnableConfig = {
                 "configurable": {
                     "thread_id": oturum_id,
@@ -1404,11 +1916,22 @@ class AsistanGrafi:
 
                 if zaman_asimi_oldu:
                     graf_span.set_attribute("hata.kod", "zaman_asimi")
+                    olay_logla(
+                        logger,
+                        logging.ERROR,
+                        "graf_zaman_asimi",
+                        "Graf çalışması zaman aşımına uğradı.",
+                        **baglam.log_baglami(
+                            son_dugum=baglam.son_dugum,
+                            sure_ms=_gecen_ms(baslangic),
+                            zaman_asimi_saniye=self.zaman_asimi_saniye,
+                        ),
+                    )
                     yield GrafOlayi(
                         tur="hata",
                         veri={
                             "kod": "zaman_asimi",
-                            "mesaj": "Asistan yanıt süresi aşıldı. Lütfen tekrar deneyin.",
+                            "mesaj": AsistanZamanAsimiHatasi.varsayilan_mesaj,
                         },
                     )
                     return
@@ -1416,36 +1939,91 @@ class AsistanGrafi:
                 isci_thread.join(timeout=1.0)
                 if hata_kutusu:
                     hata = hata_kutusu[0]
+                    sinifli = llm_hatasini_siniflandir(hata)
                     graf_span.record_exception(hata)
-                    if isinstance(hata, AsistanYapilandirmaHatasi):
-                        yield GrafOlayi(
-                            tur="hata",
-                            veri={"kod": "yapilandirma_hatasi", "mesaj": str(hata)},
-                        )
-                    else:
-                        logger.exception("Graf çalıştırma hatası: %s", hata)
-                        yield GrafOlayi(
-                            tur="hata",
-                            veri={
-                                "kod": "graf_hatasi",
-                                "mesaj": "Asistan yanıt üretirken beklenmeyen bir hata oluştu.",
-                            },
-                        )
+                    graf_span.set_attribute("hata.kod", sinifli.kod)
+                    seviye = (
+                        logging.WARNING
+                        if isinstance(sinifli, (AsistanGuvenlikEngeliHatasi, AsistanKotaHatasi))
+                        else logging.ERROR
+                    )
+                    olay_logla(
+                        logger,
+                        seviye,
+                        "graf_calisma_hatasi",
+                        "Graf çalıştırma hatası.",
+                        exc_info=(type(hata), hata, hata.__traceback__),
+                        **baglam.log_baglami(
+                            son_dugum=baglam.son_dugum,
+                            hata_kodu=sinifli.kod,
+                            hata_turu=type(hata).__name__,
+                            yeniden_denenebilir=sinifli.yeniden_denenebilir,
+                            detay=sinifli.detay,
+                            sure_ms=_gecen_ms(baslangic),
+                        ),
+                    )
+                    yield GrafOlayi(
+                        tur="hata",
+                        veri={"kod": sinifli.kod, "mesaj": sinifli.mesaj},
+                    )
                     return
 
-                durum_goruntusu = self._graf.get_state(config)
-                degerler = dict(getattr(durum_goruntusu, "values", None) or {})
-                iz_ozeti = _iz_ozeti_olustur(degerler, baslangic)
-                graf_span.set_attribute("rota", iz_ozeti.rota)
-                kesinti_taslak = _kesinti_degeri_getir(durum_goruntusu)
-                if kesinti_taslak is not None:
-                    taslak_olay = EylemTaslagi.model_validate(kesinti_taslak).model_dump(
-                        mode="json",
-                        by_alias=True,
+                try:
+                    durum_goruntusu = self._graf.get_state(config)
+                    degerler = dict(getattr(durum_goruntusu, "values", None) or {})
+                    iz_ozeti = _iz_ozeti_olustur(degerler, baslangic)
+                    graf_span.set_attribute("rota", iz_ozeti.rota)
+                    kesinti_taslak = _kesinti_degeri_getir(durum_goruntusu)
+                    if kesinti_taslak is not None:
+                        taslak_olay = EylemTaslagi.model_validate(kesinti_taslak).model_dump(
+                            mode="json",
+                            by_alias=True,
+                        )
+                except Exception as hata:
+                    sinifli = llm_hatasini_siniflandir(hata)
+                    graf_span.record_exception(hata)
+                    graf_span.set_attribute("hata.kod", sinifli.kod)
+                    olay_logla(
+                        logger,
+                        logging.ERROR,
+                        "graf_durum_okuma_hatasi",
+                        "Graf son durumu okunurken hata oluştu.",
+                        exc_info=True,
+                        **baglam.log_baglami(
+                            son_dugum=baglam.son_dugum,
+                            hata_kodu=sinifli.kod,
+                            hata_turu=type(hata).__name__,
+                            detay=sinifli.detay,
+                            sure_ms=_gecen_ms(baslangic),
+                        ),
                     )
+                    yield GrafOlayi(
+                        tur="hata",
+                        veri={"kod": sinifli.kod, "mesaj": sinifli.mesaj},
+                    )
+                    return
+
+                if kesinti_taslak is not None:
                     ozet_metni = str(
                         degerler.get("taslak_yanit")
                         or kesinti_taslak.get("ozet", "")
+                    )
+                    olay_logla(
+                        logger,
+                        logging.INFO,
+                        "graf_onay_bekliyor",
+                        "Graf çalışması HITL onayı beklemek üzere duraklatıldı.",
+                        **baglam.log_baglami(
+                            rota=iz_ozeti.rota,
+                            ajanlar=iz_ozeti.ajanlar,
+                            arac_sayisi=len(iz_ozeti.araclar),
+                            token_toplam=iz_ozeti.token_toplam,
+                            dogrulama_onayli=iz_ozeti.dogrulama_onayli,
+                            duzeltme_yapildi=iz_ozeti.duzeltme_yapildi,
+                            eylem_durumu="onay_bekliyor",
+                            eylem_turu=taslak_olay.get("eylemTuru"),
+                            sure_ms=iz_ozeti.sure_ms,
+                        ),
                     )
                     for parca in _metin_parcalarina_bol(ozet_metni):
                         yield GrafOlayi(tur="metin", veri={"parca": parca})
@@ -1463,6 +2041,22 @@ class AsistanGrafi:
                     )
                     return
 
+                olay_logla(
+                    logger,
+                    logging.INFO,
+                    "graf_tamamlandi",
+                    "Graf çalışması başarıyla tamamlandı.",
+                    **baglam.log_baglami(
+                        rota=iz_ozeti.rota,
+                        ajanlar=iz_ozeti.ajanlar,
+                        arac_sayisi=len(iz_ozeti.araclar),
+                        token_toplam=iz_ozeti.token_toplam,
+                        dogrulama_onayli=iz_ozeti.dogrulama_onayli,
+                        duzeltme_yapildi=iz_ozeti.duzeltme_yapildi,
+                        eylem_durumu="yok",
+                        sure_ms=iz_ozeti.sure_ms,
+                    ),
+                )
                 yield GrafOlayi(
                     tur="tamamlandi",
                     veri={
@@ -1484,12 +2078,30 @@ class AsistanGrafi:
     ) -> tuple[str, EylemSonucu | None, IzOzeti]:
         """Bekleyen HITL eylem taslağı için kullanıcı onay veya ret kararını uygular."""
         baslangic = time.monotonic()
+        calisma_id = str(uuid.uuid4())
+        olay_logla(
+            logger,
+            logging.INFO,
+            "karar_uygulama_basladi",
+            "HITL eylem kararı uygulanıyor.",
+            calisma_id=calisma_id,
+            oturum_id=oturum_id,
+            kullanici_id=kullanici_id,
+            karar=karar,
+        )
         with _span_ac(
             "budgie.asistan.graf",
-            {"oturum.id": oturum_id, "islem": "karar_uygula", "karar": karar},
+            {
+                "oturum.id": oturum_id,
+                "calisma.id": calisma_id,
+                "islem": "karar_uygula",
+                "karar": karar,
+            },
         ) as graf_span:
             otel_baglami = otel_context.get_current()
             baglam = _CalismaBaglami(
+                calisma_id=calisma_id,
+                oturum_id=oturum_id,
                 kullanici_id=kullanici_id,
                 oturum_fabrikasi=oturum_fabrikasi,
                 olay_kuyrugu=None,
@@ -1497,7 +2109,7 @@ class AsistanGrafi:
                 otel_baglami=otel_baglami,
                 baslangic_monotonik=baslangic,
             )
-            calisma_id = self._baglam_kaydet(baglam)
+            self._baglam_kaydet(baglam)
             config: RunnableConfig = {
                 "configurable": {
                     "thread_id": oturum_id,
@@ -1507,6 +2119,13 @@ class AsistanGrafi:
             try:
                 mevcut_durum = self._graf.get_state(config)
                 if _kesinti_degeri_getir(mevcut_durum) is None:
+                    olay_logla(
+                        logger,
+                        logging.WARNING,
+                        "karar_bekleyen_kesinti_yok",
+                        "Checkpoint içinde onay bekleyen eylem bulunamadı.",
+                        **baglam.log_baglami(karar=karar),
+                    )
                     raise ValueError("Bu oturumda onay bekleyen eylem bulunmuyor.")
 
                 sonuc_durum = self._graf.invoke(Command(resume=karar), config=config)
@@ -1519,6 +2138,61 @@ class AsistanGrafi:
                     if ham_sonuc is not None
                     else None
                 )
+                basarili = eylem_sonucu.basarili if eylem_sonucu is not None else (karar == "reddet")
+                olay_logla(
+                    logger,
+                    logging.INFO if basarili else logging.WARNING,
+                    "karar_uygulama_tamamlandi",
+                    "HITL eylem kararı uygulandı.",
+                    **baglam.log_baglami(
+                        karar=karar,
+                        eylem_turu=eylem_sonucu.eylem_turu if eylem_sonucu else None,
+                        basarili=basarili,
+                        kayit_id=eylem_sonucu.kayit_id if eylem_sonucu else None,
+                        hata_kodu=eylem_sonucu.hata_kodu if eylem_sonucu else None,
+                        sure_ms=iz_ozeti.sure_ms,
+                    ),
+                )
                 return str(sonuc_dict.get("taslak_yanit") or ""), eylem_sonucu, iz_ozeti
+            except ValueError:
+                raise
+            except AsistanHatasi as hata:
+                graf_span.record_exception(hata)
+                graf_span.set_attribute("hata.kod", hata.kod)
+                olay_logla(
+                    logger,
+                    logging.ERROR,
+                    "karar_uygulama_hatasi",
+                    "HITL eylem kararı uygulanırken asistan hatası oluştu.",
+                    exc_info=True,
+                    **baglam.log_baglami(
+                        karar=karar,
+                        son_dugum=baglam.son_dugum,
+                        hata_kodu=hata.kod,
+                        detay=hata.detay,
+                        sure_ms=_gecen_ms(baslangic),
+                    ),
+                )
+                raise
+            except Exception as hata:
+                sinifli = llm_hatasini_siniflandir(hata)
+                graf_span.record_exception(hata)
+                graf_span.set_attribute("hata.kod", sinifli.kod)
+                olay_logla(
+                    logger,
+                    logging.ERROR,
+                    "karar_uygulama_hatasi",
+                    "HITL eylem kararı uygulanırken beklenmeyen hata oluştu.",
+                    exc_info=True,
+                    **baglam.log_baglami(
+                        karar=karar,
+                        son_dugum=baglam.son_dugum,
+                        hata_kodu=sinifli.kod,
+                        hata_turu=type(hata).__name__,
+                        detay=sinifli.detay,
+                        sure_ms=_gecen_ms(baslangic),
+                    ),
+                )
+                raise sinifli from hata
             finally:
                 self._baglam_sil(calisma_id)

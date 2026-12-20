@@ -13,6 +13,7 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_HIZLI_MODEL: ${GEMINI_HIZLI_MODEL:-gemini-2.5-flash}
       GEMINI_GUCLU_MODEL: ${GEMINI_GUCLU_MODEL:-gemini-2.5-pro}
+      ASISTAN_LOG_SEVIYESI: ${ASISTAN_LOG_SEVIYESI:-INFO}
     volumes:
       - budgie_veri:/app/veri
     restart: unless-stopped

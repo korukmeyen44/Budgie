@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Komut hangi dizinden çalıştırılırsa çalıştırılsın sunucu/ kökünü sabit olarak bulur.
@@ -36,6 +36,19 @@ class Ayarlar(BaseSettings):
     asistan_hiz_siniri: int = Field(default=15, ge=1)
     asistan_hiz_pencere_saniye: int = Field(default=60, ge=1)
     asistan_zaman_asimi_saniye: int = Field(default=60, ge=5)
+    asistan_log_seviyesi: str = "INFO"
+
+    @field_validator("asistan_log_seviyesi")
+    @classmethod
+    def log_seviyesi_dogrula(cls, deger: str) -> str:
+        temiz = deger.strip().upper()
+        gecerli = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+        if temiz not in gecerli:
+            raise ValueError(
+                f"Geçersiz ASISTAN_LOG_SEVIYESI: '{deger}'. "
+                f"İzin verilenler: {', '.join(gecerli)}."
+            )
+        return temiz
 
     @property
     def cors_koken_listesi(self) -> list[str]:
