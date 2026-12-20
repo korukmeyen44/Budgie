@@ -518,3 +518,219 @@ def test_onizleme_veritabanini_degistirmez(
 
     assert api_oturumu.scalar(select(func.count()).select_from(Islem)) == 0
     assert api_oturumu.scalar(select(func.count()).select_from(IceAktarma)) == 0
+
+
+def test_dokum_tekrarlayan_cakisma_uyarisi_tutar_ve_aciklama(
+    api_istemcisi: TestClient,
+    api_oturumu: Session,
+) -> None:
+    """Döküm önizlemede aynı tutar (açıklamasız dahil) veya anahtar kelime örtüşen satırlar uyarılır."""
+    import json
+
+    _, baslik_a = _kullanici_kaydet_ve_belirtec_al(api_istemcisi, "cakisma_a")
+    _, baslik_b = _kullanici_kaydet_ve_belirtec_al(api_istemcisi, "cakisma_b")
+
+    kat_kira = Kategori(kullanici_id=None, ad="Kira", tur="gelir")
+    kat_gelir = Kategori(kullanici_id=None, ad="Ek Gelir", tur="gelir")
+    kat_gider = Kategori(kullanici_id=None, ad="Market", tur="gider")
+    api_oturumu.add_all([kat_kira, kat_gelir, kat_gider])
+    api_oturumu.commit()
+
+    hesap_a = _hesap_ac(api_istemcisi, baslik_a, "Banka A", "banka", 50_000)
+    hesap_b = _hesap_ac(api_istemcisi, baslik_b, "Banka B", "banka", 0)
+
+    kural_30k = api_istemcisi.post(
+        "/tekrarlayan-islemler",
+        json={
+            "hesapId": hesap_a["id"],
+            "kategoriId": kat_kira.id,
+            "tutarKurus": 3_000_000,
+            "gun": 1,
+            "baslangicAyi": "2026-11",
+            "aciklama": "Ev kira getirisi",
+        },
+        headers=baslik_a,
+    ).json()
+    kural_40k = api_istemcisi.post(
+        "/tekrarlayan-islemler",
+        json={
+            "hesapId": hesap_a["id"],
+            "kategoriId": kat_gelir.id,
+            "tutarKurus": 4_000_000,
+            "gun": 5,
+            "baslangicAyi": "2026-11",
+            "aciklama": "Ofis kira getirisi",
+        },
+        headers=baslik_a,
+    ).json()
+    kural_b = api_istemcisi.post(
+        "/tekrarlayan-islemler",
+        json={
+            "hesapId": hesap_b["id"],
+            "kategoriId": kat_kira.id,
+            "tutarKurus": 3_000_000,
+            "gun": 1,
+            "baslangicAyi": "2026-11",
+            "aciklama": "B kira",
+        },
+        headers=baslik_b,
+    ).json()
+    kural_gider_40k = api_istemcisi.post(
+        "/tekrarlayan-islemler",
+        json={
+            "hesapId": hesap_a["id"],
+            "kategoriId": kat_gider.id,
+            "tutarKurus": 4_000_000,
+            "gun": 10,
+            "baslangicAyi": "2026-11",
+            "aciklama": "Toptan alışveriş",
+        },
+        headers=baslik_a,
+    ).json()
+
+    csv_icerik = (
+        "tarih,tutar,aciklama\n"
+        "2026-11-02,30000.00,Ev kira ödemesi\n"
+        "2026-11-05,40000.00,\n"
+        "2026-11-08,32000.00,Kasım ayı kira transferi\n"
+        "2026-11-09,100.00,Kahve\n"
+        "2026-11-10,-40000.00,\n"
+    ).encode("utf-8")
+
+    # 1. Önizlemede 4 çakışma satırı (satır 2: tutar+açıklama, 3: sadece tutar açıklamasız,
+    #    4: sadece açıklama, 6: gider 40000 <-> gider kuralı) tespit edilir.
+    onizleme = api_istemcisi.post(
+        f"/hesaplar/{hesap_a['id']}/dokumler/onizle",
+        files={"dosya": ("ekstre.csv", csv_icerik, "text/csv")},
+        data={
+            "gelirKategoriId": str(kat_gelir.id),
+            "giderKategoriId": str(kat_gider.id),
+        },
+        headers=baslik_a,
+    )
+    assert onizleme.status_code == 200
+    o = onizleme.json()
+    assert o["tekrarlayanUyariSayisi"] == 4
+
+    satir_2 = o["satirlar"][0]
+    assert satir_2["tekrarlayanAdaylari"][0]["tekrarlayanId"] == kural_30k["id"]
+    assert satir_2["tekrarlayanAdaylari"][0]["eslesmeNedeni"] == "tutar_ve_aciklama"
+
+    # Açıklamasız 40.000 TL gelir -> sadece gelir 40.000 TL kuralıyla eşleşir (gider ile eşleşmez).
+    satir_3 = o["satirlar"][1]
+    assert satir_3["aciklama"] == ""
+    assert [a["tekrarlayanId"] for a in satir_3["tekrarlayanAdaylari"]] == [kural_40k["id"]]
+    assert satir_3["tekrarlayanAdaylari"][0]["eslesmeNedeni"] == "tutar"
+
+    satir_4 = o["satirlar"][2]
+    assert satir_4["tekrarlayanAdaylari"][0]["eslesmeNedeni"] == "aciklama"
+
+    satir_5 = o["satirlar"][3]
+    assert satir_5["tekrarlayanAdaylari"] == []
+
+    # Açıklamasız -40.000 TL gider -> yalnızca gider kuralıyla eşleşir.
+    satir_6 = o["satirlar"][4]
+    assert [a["tekrarlayanId"] for a in satir_6["tekrarlayanAdaylari"]] == [kural_gider_40k["id"]]
+
+    # 2. Onaysız doğrudan aktarım -> 409, hiçbir kayıt eklenmez.
+    red = api_istemcisi.post(
+        f"/hesaplar/{hesap_a['id']}/dokumler",
+        files={"dosya": ("ekstre.csv", csv_icerik, "text/csv")},
+        data={
+            "gelirKategoriId": str(kat_gelir.id),
+            "giderKategoriId": str(kat_gider.id),
+        },
+        headers=baslik_a,
+    )
+    assert red.status_code == 409
+    assert api_oturumu.scalar(select(func.count()).select_from(Islem)) == 0
+    assert api_oturumu.scalar(select(func.count()).select_from(IceAktarma)) == 0
+
+    # 3. Başkasının tekrarlayan kuralıyla eşleştirme -> 404.
+    yabanci = api_istemcisi.post(
+        f"/hesaplar/{hesap_a['id']}/dokumler",
+        files={"dosya": ("ekstre.csv", csv_icerik, "text/csv")},
+        data={
+            "gelirKategoriId": str(kat_gelir.id),
+            "giderKategoriId": str(kat_gider.id),
+            "uyarilariOnayla": "true",
+            "eslesmeler": json.dumps({str(satir_2["satirNo"]): kural_b["id"]}),
+        },
+        headers=baslik_a,
+    )
+    assert yabanci.status_code == 404
+
+    # 4. Farklı tür (gelir satırı <-> gider kuralı) -> 422.
+    ters_tur = api_istemcisi.post(
+        f"/hesaplar/{hesap_a['id']}/dokumler",
+        files={"dosya": ("ekstre.csv", csv_icerik, "text/csv")},
+        data={
+            "gelirKategoriId": str(kat_gelir.id),
+            "giderKategoriId": str(kat_gider.id),
+            "uyarilariOnayla": "true",
+            "eslesmeler": json.dumps({str(satir_3["satirNo"]): kural_gider_40k["id"]}),
+        },
+        headers=baslik_a,
+    )
+    assert ters_tur.status_code == 422
+
+    # 5. Satır 2 (30k) ve Satır 3 (40k) "Eşlendi" olarak aktarılır.
+    eslesmeler = {
+        str(satir_2["satirNo"]): kural_30k["id"],
+        str(satir_3["satirNo"]): kural_40k["id"],
+    }
+    aktarim = api_istemcisi.post(
+        f"/hesaplar/{hesap_a['id']}/dokumler",
+        files={"dosya": ("ekstre.csv", csv_icerik, "text/csv")},
+        data={
+            "gelirKategoriId": str(kat_gelir.id),
+            "giderKategoriId": str(kat_gider.id),
+            "uyarilariOnayla": "true",
+            "eslesmeler": json.dumps(eslesmeler),
+        },
+        headers=baslik_a,
+    )
+    assert aktarim.status_code == 201
+    sonuc = aktarim.json()
+    assert sonuc["eklenenSayisi"] == 5
+    assert sonuc["eslenenSayisi"] == 2
+    # Eşlenen 30k + 40k gelirler aktarım özetine ve bakiyeye katılmaz:
+    # Normal gelirler: 32.000 + 100 = 32.100 TL (3.210.000 kr)
+    # Normal gider: 40.000 TL (4.000.000 kr)
+    # Açılış 50.000 kr + 3.210.000 - 4.000.000 = -740.000 kr
+    assert sonuc["toplamGelirKurus"] == 3_210_000
+    assert sonuc["toplamGiderKurus"] == 4_000_000
+    assert sonuc["guncelHesapKurus"] == -740_000
+
+    # Aylık rapor eşlenenleri hariç tutar (otomatik tekrarlayan üretim dahil edilir).
+    rapor_kasim = api_istemcisi.get("/raporlar/aylik?ay=2026-11", headers=baslik_a).json()
+    rapor_aralik = api_istemcisi.get("/raporlar/aylik?ay=2026-12", headers=baslik_a).json()
+    bakiye_once = api_istemcisi.get(f"/hesaplar/{hesap_a['id']}", headers=baslik_a).json()[
+        "guncelKurus"
+    ]
+    assert bakiye_once == (
+        50_000
+        + (rapor_kasim["toplamGelirKurus"] - rapor_kasim["toplamGiderKurus"])
+        + (rapor_aralik["toplamGelirKurus"] - rapor_aralik["toplamGiderKurus"])
+    )
+    eslenen_liste = api_istemcisi.get("/islemler?eslendi=true", headers=baslik_a).json()
+    assert eslenen_liste["toplam"] == 2
+    assert all(o["eslendi"] is True for o in eslenen_liste["ogeler"])
+
+    # 6. Eşleştirilen tekrarlayan kural silindiğinde dahi geçmiş eşlenmiş döküm satırı
+    #    eslendi=True kalır ve hesaplamaya geri girmez (bakiye değişmez).
+    assert (
+        api_istemcisi.delete(f"/tekrarlayan-islemler/{kural_40k['id']}", headers=baslik_a).status_code
+        == 204
+    )
+    eslenen_sonra = api_istemcisi.get("/islemler?eslendi=true", headers=baslik_a).json()
+    assert eslenen_sonra["toplam"] == 2
+    kural_silinen_satir = next(
+        o for o in eslenen_sonra["ogeler"] if o["tutarKurus"] == 4_000_000
+    )
+    assert kural_silinen_satir["eslendi"] is True
+    assert kural_silinen_satir["eslesenTekrarlayanId"] is None
+    assert (
+        api_istemcisi.get(f"/hesaplar/{hesap_a['id']}", headers=baslik_a).json()["guncelKurus"]
+        == bakiye_once
+    )

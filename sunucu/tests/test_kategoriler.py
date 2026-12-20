@@ -164,3 +164,65 @@ def test_kategori_uc_noktalari_kimliksiz_401(api_istemcisi: TestClient) -> None:
         == 401
     )
     assert api_istemcisi.delete("/kategoriler/1").status_code == 401
+
+
+def test_kategori_yinelenen_ad_ve_tur_cakismasi_409(
+    api_istemcisi: TestClient,
+    api_oturumu: Session,
+) -> None:
+    """Aynı türde ve büyük/küçük harf duyarsız adla varsayılan veya özel kategori tekrarı 409 döner."""
+    _, baslik_a = _kullanici_kaydet_ve_belirtec_al(api_istemcisi, "kat_dup_a")
+    _, baslik_b = _kullanici_kaydet_ve_belirtec_al(api_istemcisi, "kat_dup_b")
+
+    api_oturumu.add(Kategori(kullanici_id=None, ad="Market", tur="gider"))
+    api_oturumu.commit()
+
+    # Varsayılan kategoriyle aynı ad ve tür -> 409
+    assert (
+        api_istemcisi.post(
+            "/kategoriler",
+            json={"ad": "market", "tur": "gider"},
+            headers=baslik_a,
+        ).status_code
+        == 409
+    )
+
+    # Kendi özel kategorisini oluşturma -> 201
+    assert (
+        api_istemcisi.post(
+            "/kategoriler",
+            json={"ad": "Freelance", "tur": "gelir"},
+            headers=baslik_a,
+        ).status_code
+        == 201
+    )
+
+    # Aynı özel kategori (farklı büyük/küçük harf) -> 409
+    assert (
+        api_istemcisi.post(
+            "/kategoriler",
+            json={"ad": "freelance", "tur": "gelir"},
+            headers=baslik_a,
+        ).status_code
+        == 409
+    )
+
+    # Aynı ad, farklı tür -> 201
+    assert (
+        api_istemcisi.post(
+            "/kategoriler",
+            json={"ad": "Freelance", "tur": "gider"},
+            headers=baslik_a,
+        ).status_code
+        == 201
+    )
+
+    # Başka kullanıcı aynı özel kategoriyi açabilir -> 201
+    assert (
+        api_istemcisi.post(
+            "/kategoriler",
+            json={"ad": "Freelance", "tur": "gelir"},
+            headers=baslik_b,
+        ).status_code
+        == 201
+    )

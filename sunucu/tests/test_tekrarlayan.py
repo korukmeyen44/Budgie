@@ -389,3 +389,146 @@ def test_tekrarlayan_islemler_listeleme_aninda_kendiliginden_olusturulur_e5(
     # İkinci liste isteğinde mükerrer kayıt oluşmaz.
     islemler_2 = api_istemcisi.get("/islemler", headers=baslik)
     assert islemler_2.json()["toplam"] == 1
+
+
+def test_tekrarlayan_yinelenen_kural_cakismasi_409(
+    api_istemcisi: TestClient,
+    api_oturumu: Session,
+) -> None:
+    """Aynı hesap/kategori/gün/tutar/açıklama ve kesişen dönemli ikinci kural 409 döner."""
+    _, baslik = _kullanici_kaydet_ve_belirtec_al(api_istemcisi, "e5_cakisma")
+    kira = Kategori(kullanici_id=None, ad="Kira", tur="gelir")
+    api_oturumu.add(kira)
+    api_oturumu.commit()
+
+    hesap = _hesap_ac(api_istemcisi, baslik, "Maaş", "banka", 0)
+
+    kural1 = api_istemcisi.post(
+        "/tekrarlayan-islemler",
+        json={
+            "hesapId": hesap["id"],
+            "kategoriId": kira.id,
+            "tutarKurus": 3_000_000,
+            "gun": 5,
+            "baslangicAyi": "2026-01",
+            "bitisAyi": "2026-12",
+            "aciklama": "Ev Kirası",
+        },
+        headers=baslik,
+    )
+    assert kural1.status_code == 201
+
+    # Büyük/küçük harf ve Türkçe karakter normalleştirmesiyle kesişen dönem -> 409
+    cakisan = api_istemcisi.post(
+        "/tekrarlayan-islemler",
+        json={
+            "hesapId": hesap["id"],
+            "kategoriId": kira.id,
+            "tutarKurus": 3_000_000,
+            "gun": 5,
+            "baslangicAyi": "2026-06",
+            "aciklama": "  ev kirasi  ",
+        },
+        headers=baslik,
+    )
+    assert cakisan.status_code == 409
+
+    # Kesişmeyen dönem (2025-01..2025-12) -> 201
+    kural2 = api_istemcisi.post(
+        "/tekrarlayan-islemler",
+        json={
+            "hesapId": hesap["id"],
+            "kategoriId": kira.id,
+            "tutarKurus": 3_000_000,
+            "gun": 5,
+            "baslangicAyi": "2025-01",
+            "bitisAyi": "2025-12",
+            "aciklama": "Ev Kirası",
+        },
+        headers=baslik,
+    )
+    assert kural2.status_code == 201
+
+    # Kural 2'yi Kural 1 ile kesişecek şekilde güncellemek -> 409
+    cakisan_guncelleme = api_istemcisi.put(
+        f"/tekrarlayan-islemler/{kural2.json()['id']}",
+        json={
+            "hesapId": hesap["id"],
+            "kategoriId": kira.id,
+            "tutarKurus": 3_000_000,
+            "gun": 5,
+            "baslangicAyi": "2025-01",
+            "bitisAyi": "2026-01",
+            "aciklama": "Ev Kirası",
+        },
+        headers=baslik,
+    )
+    assert cakisan_guncelleme.status_code == 409
+
+    # Kural 1'in kendisini güncellemesi -> 200
+    kendi_guncelleme = api_istemcisi.put(
+        f"/tekrarlayan-islemler/{kural1.json()['id']}",
+        json={
+            "hesapId": hesap["id"],
+            "kategoriId": kira.id,
+            "tutarKurus": 3_000_000,
+            "gun": 5,
+            "baslangicAyi": "2026-01",
+            "bitisAyi": "2026-12",
+            "aciklama": "Ev Kirası",
+            "etkin": False,
+        },
+        headers=baslik,
+    )
+    assert kendi_guncelleme.status_code == 200
+
+
+def test_tekrarlayan_eszamanli_uretim_savepoint_korumasi(
+    api_istemcisi: TestClient,
+    api_oturumu: Session,
+) -> None:
+    """Eski son_uretilen_ay durumunda DB tekilliği savepoint ile yakalanır; çift işlem üretilmez."""
+    kullanici_id, baslik = _kullanici_kaydet_ve_belirtec_al(api_istemcisi, "e5_savepoint")
+    kira = Kategori(kullanici_id=None, ad="Kira", tur="gider")
+    api_oturumu.add(kira)
+    api_oturumu.commit()
+
+    hesap = _hesap_ac(api_istemcisi, baslik, "Banka", "banka", 0)
+    kural = api_istemcisi.post(
+        "/tekrarlayan-islemler",
+        json={
+            "hesapId": hesap["id"],
+            "kategoriId": kira.id,
+            "tutarKurus": 1_000_000,
+            "gun": 1,
+            "baslangicAyi": "2026-11",
+            "aciklama": "Kira",
+        },
+        headers=baslik,
+    ).json()
+
+    # Paralel isteğin bu ayı zaten ürettiğini, fakat bu oturumun son_uretilen_ay'ı NULL gördüğünü simüle et.
+    api_oturumu.add(
+        Islem(
+            kullanici_id=kullanici_id,
+            hesap_id=hesap["id"],
+            kategori_id=kira.id,
+            tekrarlayan_islem_id=kural["id"],
+            tekrarlayan_ay="2026-11",
+            tutar_kurus=1_000_000,
+            tarih=date(2026, 11, 1),
+            aciklama="Kira",
+        )
+    )
+    api_oturumu.commit()
+
+    yanit = api_istemcisi.post("/tekrarlayan-islemler/uret?ay=2026-11", headers=baslik)
+    assert yanit.status_code == 200
+    assert yanit.json()["uretilenSayisi"] == 0
+
+    guncel_kural = api_istemcisi.get(
+        f"/tekrarlayan-islemler/{kural['id']}",
+        headers=baslik,
+    ).json()
+    assert guncel_kural["sonUretilenAy"] == "2026-11"
+    assert api_oturumu.scalar(select(func.count()).select_from(Islem)) == 1

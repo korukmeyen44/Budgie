@@ -21,6 +21,7 @@ export interface YonetimKategori {
   tur: KategoriTuru
   islemSayisi: number
   butceSayisi: number
+  tekrarlayanSayisi: number
   silinebilir: boolean
 }
 

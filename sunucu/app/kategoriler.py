@@ -89,7 +89,26 @@ class KategoriServisi:
             raise HTTPException(status_code=404, detail="Kategori bulunamadı.")
         return kategori
 
+    def _yinelenen_kontrolu(self, ad: str, tur: KategoriTuru) -> None:
+        mevcutlar = self.oturum.scalars(
+            select(Kategori).where(
+                Kategori.tur == tur,
+                or_(
+                    Kategori.kullanici_id.is_(None),
+                    Kategori.kullanici_id == self.kullanici_id,
+                ),
+            )
+        ).all()
+        hedef_ad = ad.casefold()
+        for mevcut in mevcutlar:
+            if mevcut.ad.casefold() == hedef_ad:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Bu ad ve türde bir kategori zaten var.",
+                )
+
     def olustur(self, girdi: KategoriOlusturGirdisi) -> KategoriCiktisi:
+        self._yinelenen_kontrolu(girdi.ad, girdi.tur)
         kategori = Kategori(
             kullanici_id=self.kullanici_id,
             ad=girdi.ad,

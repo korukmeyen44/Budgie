@@ -8,7 +8,15 @@ from sqlalchemy.orm import Session
 
 from .guvenlik import rol_gerektir
 from .kategoriler import KategoriTuru
-from .modeller import Butce, Hesap, IceAktarma, Islem, Kategori, Kullanici
+from .modeller import (
+    Butce,
+    Hesap,
+    IceAktarma,
+    Islem,
+    Kategori,
+    Kullanici,
+    TekrarlayanIslem,
+)
 from .semalar import CamelModel
 from .veritabani import veritabani_oturumu
 
@@ -50,6 +58,7 @@ class YonetimKategoriCiktisi(CamelModel):
     tur: KategoriTuru
     islem_sayisi: int
     butce_sayisi: int
+    tekrarlayan_sayisi: int
     silinebilir: bool
 
 
@@ -128,7 +137,7 @@ class YonetimServisi:
             toplam_ice_aktarma=toplam_ice_aktarma,
         )
 
-    def _kullanim_sayilari(self, kategori_id: int) -> tuple[int, int]:
+    def _kullanim_sayilari(self, kategori_id: int) -> tuple[int, int, int]:
         islem_sayisi = int(
             self.oturum.scalar(
                 select(func.count(Islem.id)).where(Islem.kategori_id == kategori_id)
@@ -141,13 +150,22 @@ class YonetimServisi:
             )
             or 0
         )
-        return islem_sayisi, butce_sayisi
+        tekrarlayan_sayisi = int(
+            self.oturum.scalar(
+                select(func.count(TekrarlayanIslem.id)).where(
+                    TekrarlayanIslem.kategori_id == kategori_id
+                )
+            )
+            or 0
+        )
+        return islem_sayisi, butce_sayisi, tekrarlayan_sayisi
 
     @staticmethod
     def _cikti_olustur(
         kategori: Kategori,
         islem_sayisi: int,
         butce_sayisi: int,
+        tekrarlayan_sayisi: int = 0,
     ) -> YonetimKategoriCiktisi:
         return YonetimKategoriCiktisi(
             id=kategori.id,
@@ -155,7 +173,10 @@ class YonetimServisi:
             tur=kategori.tur,  # type: ignore[arg-type]
             islem_sayisi=islem_sayisi,
             butce_sayisi=butce_sayisi,
-            silinebilir=(islem_sayisi == 0 and butce_sayisi == 0),
+            tekrarlayan_sayisi=tekrarlayan_sayisi,
+            silinebilir=(
+                islem_sayisi == 0 and butce_sayisi == 0 and tekrarlayan_sayisi == 0
+            ),
         )
 
     def _varsayilan_kategori_getir(self, kategori_id: int) -> Kategori:
@@ -211,12 +232,20 @@ class YonetimServisi:
                 select(Butce.kategori_id, func.count(Butce.id)).group_by(Butce.kategori_id)
             ).all()
         )
+        tekrarlayan_sayilari = dict(
+            self.oturum.execute(
+                select(TekrarlayanIslem.kategori_id, func.count(TekrarlayanIslem.id)).group_by(
+                    TekrarlayanIslem.kategori_id
+                )
+            ).all()
+        )
 
         return [
             self._cikti_olustur(
                 kategori,
                 int(islem_sayilari.get(kategori.id, 0)),
                 int(butce_sayilari.get(kategori.id, 0)),
+                int(tekrarlayan_sayilari.get(kategori.id, 0)),
             )
             for kategori in kategoriler
         ]
@@ -234,7 +263,7 @@ class YonetimServisi:
         self.oturum.add(kategori)
         self.oturum.commit()
         self.oturum.refresh(kategori)
-        return self._cikti_olustur(kategori, 0, 0)
+        return self._cikti_olustur(kategori, 0, 0, 0)
 
     def varsayilan_kategori_guncelle(
         self,
@@ -242,12 +271,16 @@ class YonetimServisi:
         girdi: YonetimKategoriGuncelleGirdisi,
     ) -> YonetimKategoriCiktisi:
         kategori = self._varsayilan_kategori_getir(kategori_id)
-        islem_sayisi, butce_sayisi = self._kullanim_sayilari(kategori.id)
+        islem_sayisi, butce_sayisi, tekrarlayan_sayisi = self._kullanim_sayilari(
+            kategori.id
+        )
 
-        if girdi.tur != kategori.tur and (islem_sayisi > 0 or butce_sayisi > 0):
+        if girdi.tur != kategori.tur and (
+            islem_sayisi > 0 or butce_sayisi > 0 or tekrarlayan_sayisi > 0
+        ):
             raise HTTPException(
                 status_code=409,
-                detail="İşlem veya bütçede kullanılan kategorinin türü değiştirilemez.",
+                detail="İşlem, bütçe veya tekrarlayan kuralda kullanılan kategorinin türü değiştirilemez.",
             )
 
         self._yinelenen_varsayilan_kontrolu(
@@ -259,15 +292,22 @@ class YonetimServisi:
         kategori.ad = girdi.ad
         kategori.tur = girdi.tur
         self.oturum.commit()
-        return self._cikti_olustur(kategori, islem_sayisi, butce_sayisi)
+        return self._cikti_olustur(
+            kategori,
+            islem_sayisi,
+            butce_sayisi,
+            tekrarlayan_sayisi,
+        )
 
     def varsayilan_kategori_sil(self, kategori_id: int) -> None:
         kategori = self._varsayilan_kategori_getir(kategori_id)
-        islem_sayisi, butce_sayisi = self._kullanim_sayilari(kategori.id)
-        if islem_sayisi > 0 or butce_sayisi > 0:
+        islem_sayisi, butce_sayisi, tekrarlayan_sayisi = self._kullanim_sayilari(
+            kategori.id
+        )
+        if islem_sayisi > 0 or butce_sayisi > 0 or tekrarlayan_sayisi > 0:
             raise HTTPException(
                 status_code=409,
-                detail="İşlem veya bütçede kullanılan kategori silinemez.",
+                detail="İşlem, bütçe veya tekrarlayan kuralda kullanılan kategori silinemez.",
             )
 
         self.oturum.delete(kategori)
@@ -277,7 +317,7 @@ class YonetimServisi:
             self.oturum.rollback()
             raise HTTPException(
                 status_code=409,
-                detail="İşlem veya bütçede kullanılan kategori silinemez.",
+                detail="İşlem, bütçe veya tekrarlayan kuralda kullanılan kategori silinemez.",
             ) from hata
 
 

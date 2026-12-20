@@ -11,6 +11,10 @@ export interface Islem {
   tarih: string
   aciklama: string
   iceAktarmaId: number | null
+  tekrarlayanIslemId: number | null
+  eslendi: boolean
+  eslesenTekrarlayanId: number | null
+  eslesenTekrarlayanAd: string | null
 }
 
 export interface IslemGirdisi {
@@ -21,12 +25,18 @@ export interface IslemGirdisi {
   aciklama: string
 }
 
+export interface IslemEslesmeGirdisi {
+  eslendi: boolean
+  tekrarlayanIslemId: number | null
+}
+
 export interface IslemSuzgecleri {
   baslangic?: string
   bitis?: string
   hesapId?: number
   kategoriId?: number
   tur?: KategoriTuru
+  eslendi?: boolean
   sayfa?: number
   boyut?: number
 }

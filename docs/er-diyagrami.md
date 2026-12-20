@@ -11,9 +11,14 @@ erDiagram
     KULLANICILAR o|..o{ KATEGORILER : "oluşturur"
     KULLANICILAR ||..o{ ISLEMLER : "sahip olur"
     KULLANICILAR ||..o{ BUTCELER : "tanımlar"
+    KULLANICILAR ||..o{ TEKRARLAYAN_ISLEMLER : "tanımlar"
     HESAPLAR ||..o{ ISLEMLER : "hareketleri içerir"
+    HESAPLAR ||..o{ TEKRARLAYAN_ISLEMLER : "bağlı kurallar"
     KATEGORILER ||..o{ ISLEMLER : "sınıflandırır"
     KATEGORILER ||..o{ BUTCELER : "kapsamı belirler"
+    KATEGORILER ||..o{ TEKRARLAYAN_ISLEMLER : "sınıflandırır"
+    TEKRARLAYAN_ISLEMLER o|..o{ ISLEMLER : "otomatik üretir"
+    TEKRARLAYAN_ISLEMLER o|..o{ ISLEMLER : "eşlenir (eslesen_tekrarlayan_id)"
 
     KULLANICILAR {
         integer id PK
@@ -39,6 +44,12 @@ erDiagram
         integer kullanici_id FK
         integer hesap_id FK
         integer kategori_id FK
+        integer ice_aktarma_id FK "NULL ise elle/otomatik"
+        integer tekrarlayan_islem_id FK "NULL ise otomatik değil"
+        string tekrarlayan_ay "YYYY-AA, NULL ise otomatik değil"
+        boolean eslendi "1 ise hesaplamaya dahil değil"
+        integer eslesen_tekrarlayan_id FK "ON DELETE SET NULL"
+        string satir_parmak_izi "döküm satır SHA-256"
         integer tutar_kurus
         date tarih
         string aciklama
@@ -49,6 +60,19 @@ erDiagram
         integer kategori_id FK
         string ay "YYYY-AA"
         integer sinir_kurus
+    }
+    TEKRARLAYAN_ISLEMLER {
+        integer id PK
+        integer kullanici_id FK
+        integer hesap_id FK
+        integer kategori_id FK
+        integer tutar_kurus
+        string aciklama
+        integer gun "1-31"
+        string baslangic_ayi "YYYY-AA"
+        string bitis_ayi "YYYY-AA veya NULL"
+        string son_uretilen_ay "YYYY-AA veya NULL"
+        boolean etkin
     }
 ```
 
@@ -61,7 +85,9 @@ erDiagram
 | İşlem tutarı ve bakiye | Parasal alanlar tam sayı kuruş olarak tutulur. `tutar_kurus > 0` şartı API ve veritabanında doğrulanır. İşlemin yönü kategori türünden gelir. İşlem veya bütçede kullanılan bir kategorinin türü sabit kalır. Güncel bakiye sunucuda açılış bakiyesi ve kaydedilmiş hareketlerden hesaplanır. Açılış bakiyesi sıfır veya negatif olabilir. |
 | Aylık bütçe | Bütçe bir gider kategorisi ve bir takvim ayı için tanımlanır. `sinir_kurus > 0` şartı API ve veritabanında doğrulanır. `(kullanici_id, kategori_id, ay)` benzersizdir. Uygulama eklemeden önce kontrol eder ve eşzamanlı istekte benzersizlik ihlalini de `409` yanıtına dönüştürür. |
 | Tarih ve sorgu | İşlem tarihi takvim tarihi olarak tutulur. Aylık rapor, ayın ilk günü ile sonraki ayın ilk günü arasındaki kayıtları toplar ve bitiş sınırını hariç tutar. İşlem listesi ve aylık rapor için `(kullanici_id, tarih, id)` ve hesap hareketleri için `(hesap_id, tarih, id)` indeksleri planlanır. |
-| Silme | Hesap silindiğinde ilgili işlemler de silinir. İşlem veya bütçe tarafından kullanılan kategoriye yönelik silme isteği, kategori referansları çözülene kadar engellenir. |
+| Silme | Hesap silindiğinde ilgili işlemler, aktarımlar ve tekrarlayan kurallar silinir. İşlem, bütçe veya tekrarlayan kural tarafından kullanılan kategoriye yönelik silme isteği (`ON DELETE RESTRICT`) ve tür değişikliği `409` ile engellenir. Tekrarlayan kural silindiğinde ürettiği veya eşlendiği işlemlerdeki yabancı anahtar `ON DELETE SET NULL` ile boşalır; geçmiş işlemlerin `eslendi` bayrağı korunur. |
+| Tekrarlayan işlemler ve eşleştirme | `islemler` üzerindeki `(tekrarlayan_islem_id, tekrarlayan_ay)` bileşik tekillik kısıtı (`uq_islemler_tekrarlayan_ay`) paralel isteklerde çift otomatik üretimi veritabanı düzeyinde engeller. Otomatik üretilen işlem `eslendi=1` yapılamaz (`ck_islemler_otomatik_eslenemez`). Aynı hesap/kategori/gün/tutar/normalleştirilmiş açıklama ve kesişen döneme sahip ikinci tekrarlayan kural `409` döndürür. `eslendi=1` olan döküm veya elle işlemler `hesaplar` bakiye sorgusu ile `raporlar` tek-SQL özet sorgusundan (`Islem.eslendi.is_(False)`) hariç tutulur; sonradan `PATCH /islemler/{id}/eslesme` ile değiştirilebilir. |
+| Kategori tekilliği | Aynı türde ve büyük/küçük harf duyarsız (`casefold`) adla erişilebilir kategori (varsayılan veya kullanıcının kendi özel kategorisi) zaten varsa yeni özel kategori `409` döndürür. Yönetim tarafında aynı kural ortak varsayılan kategoriler için geçerlidir. |
 
 ## Banka dökümü ilişkileri
 
@@ -89,6 +115,7 @@ erDiagram
 
 - Her aktarım tek bir banka hesabı profiline aittir. İçe Aktarma hedef hesabın sahipliğini ve `banka` türünde olduğunu denetler. Aktarımın `(hesap_id, kullanici_id)` yabancı anahtarı hesap sahipliğini veritabanında da korur.
 - Aktarılan işlem, `(ice_aktarma_id, hesap_id, kullanici_id)` bileşik yabancı anahtarıyla aktarımın benzersiz `(id, hesap_id, kullanici_id)` üçlüsüne bağlanır. Elle girilen işlemde `ice_aktarma_id` boştur. Hesap silindiğinde aktarımlar da silinir. Bağlı işlemleri olan bir aktarımın tek başına silinmesi engellenir.
-- `dosya_sha256` aynı dosya içeriğini tanımaya yardımcı olur. Aynı dosyanın yeniden yüklenmesi, farklı dosyalardaki ortak hareketlerin eşleştirilmesi ve kısmi aktarım davranışları uygulama başlamadan önce kararlaştırılacak. Açılış bakiyesinin referans tarihi, ilk desteklenecek dosya biçimleri ve aktarımda kategori ataması da bu kararlara dahildir.
+- `dosya_sha256` aynı banka hesabı profilinde aynı dosyanın yeniden yüklenmesini `409` ile engeller. `satir_parmak_izi` ise farklı dosyalardaki yinelenen satırları önizlemede **Mükerrer (atlanacak)** olarak işaretler.
+- Tekrarlayan kurallarla çakışma denetimi, mükerrer olmayan her satırı aynı yöndeki (`gelir`/`gider`) tekrarlayan kurallarla **birebir tutar** (açıklama boş olsa bile) veya **açıklama/kategori anahtar kelime örtüşmesi** üzerinden karşılaştırır. Aday varsa kullanıcı onayı olmadan aktarım `409` ile durdurulur; kullanıcının seçtiği satırlar `eslendi=1` olarak kaydedilir ve bakiye/rapor hesaplamalarına katılmaz.
 
 Operasyon logları ayrı tutulur. Karar destek ajanı geliştirildiğinde, oturumdaki kullanıcıya göre süzülen raporlama sorgularına salt okunur erişir.

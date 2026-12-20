@@ -107,6 +107,7 @@ class RaporServisi:
                 and_(
                     Islem.kategori_id == Kategori.id,
                     Islem.kullanici_id == self.kullanici_id,
+                    Islem.eslendi.is_(False),
                     Islem.tarih >= baslangic,
                     Islem.tarih < bitis_haric,
                 ),

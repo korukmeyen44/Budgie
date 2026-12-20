@@ -1,5 +1,6 @@
 import type {
   Islem,
+  IslemEslesmeGirdisi,
   IslemGirdisi,
   IslemListeYaniti,
   IslemSuzgecleri,
@@ -23,6 +24,9 @@ function suzgecSorgusuOlustur(suzgecler: IslemSuzgecleri = {}): string {
   }
   if (suzgecler.tur) {
     parametreler.set('tur', suzgecler.tur)
+  }
+  if (suzgecler.eslendi !== undefined) {
+    parametreler.set('eslendi', String(suzgecler.eslendi))
   }
   if (suzgecler.sayfa !== undefined) {
     parametreler.set('sayfa', String(suzgecler.sayfa))
@@ -114,6 +118,21 @@ export function islemGuncelle(
 ): Promise<Islem> {
   return istekGonder<Islem>(`/islemler/${islemId}`, {
     method: 'PUT',
+    belirtec,
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(veri),
+  })
+}
+
+export function islemEslesmeGuncelle(
+  belirtec: string,
+  islemId: number,
+  veri: IslemEslesmeGirdisi,
+): Promise<Islem> {
+  return istekGonder<Islem>(`/islemler/${islemId}/eslesme`, {
+    method: 'PATCH',
     belirtec,
     headers: {
       'Content-Type': 'application/json',

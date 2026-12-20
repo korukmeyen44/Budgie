@@ -331,3 +331,64 @@ def test_yonetim_ozel_kategoriye_erisim_404(
     kayit = api_oturumu.get(Kategori, ozel["id"])
     assert kayit is not None
     assert kayit.ad == "Kişisel Kategori"
+
+
+def test_yonetim_tekrarlayan_kuralda_kullanilan_kategori_korumasi(
+    api_istemcisi: TestClient,
+    api_oturumu: Session,
+) -> None:
+    """Sadece tekrarlayan kuralda kullanılan varsayılan kategori silinemez ve türü değiştirilemez."""
+    yonetici_baslik = _yonetici_olustur_ve_belirtec_al(api_istemcisi, api_oturumu)
+    _, kullanici_baslik = _kullanici_kaydet_ve_belirtec_al(api_istemcisi, "tekrar_kul_kat")
+
+    kat = api_istemcisi.post(
+        "/yonetim/kategoriler",
+        json={"ad": "Abonelik", "tur": "gider"},
+        headers=yonetici_baslik,
+    ).json()
+
+    hesap = api_istemcisi.post(
+        "/hesaplar",
+        json={"ad": "Banka", "tur": "banka", "acilisKurus": 0},
+        headers=kullanici_baslik,
+    ).json()
+    kural = api_istemcisi.post(
+        "/tekrarlayan-islemler",
+        json={
+            "hesapId": hesap["id"],
+            "kategoriId": kat["id"],
+            "tutarKurus": 19_900,
+            "gun": 15,
+            "baslangicAyi": "2099-01",
+            "aciklama": "Müzik",
+        },
+        headers=kullanici_baslik,
+    )
+    assert kural.status_code == 201
+
+    liste = api_istemcisi.get("/yonetim/kategoriler", headers=yonetici_baslik)
+    assert liste.status_code == 200
+    satir = next(k for k in liste.json() if k["id"] == kat["id"])
+    assert satir["islemSayisi"] == 0
+    assert satir["butceSayisi"] == 0
+    assert satir["tekrarlayanSayisi"] == 1
+    assert satir["silinebilir"] is False
+
+    # Tür değişimi -> 409
+    assert (
+        api_istemcisi.put(
+            f"/yonetim/kategoriler/{kat['id']}",
+            json={"ad": "Abonelik", "tur": "gelir"},
+            headers=yonetici_baslik,
+        ).status_code
+        == 409
+    )
+
+    # Silme -> 409
+    assert (
+        api_istemcisi.delete(
+            f"/yonetim/kategoriler/{kat['id']}",
+            headers=yonetici_baslik,
+        ).status_code
+        == 409
+    )

@@ -24,6 +24,8 @@ Bir kullanıcı birden fazla banka hesabı profili oluşturabilir. Bankadan ald�
 | **İçe Aktarma** | Döküm dosyasını okur, dosyayı ve satırları doğrular, satırları ortak işlem biçimine dönüştürür. Yükleme sonucunu ve varsa satır hatalarını yönetir. | Bir bankanın sütunları, tarih veya tutar biçimi değiştiğinde uyarlama dosyayı yorumlayan modülde kalır. |
 | **İşlemler** | Dökümden gelen ve elle girilen gelir ve gider kayıtlarını aynı iş kurallarıyla doğrular, ilgili hesaba kaydeder ve listeler. İlk sürümde aylık gelir ve gider toplamlarını sorgu olarak sunar. | Kayıt kurallarının tek sahibi olur. Aylık özet ve bütçeler aynı kaydedilmiş işlem verisine dayanır. |
 | **Bütçeler** | Kullanıcıya ait bütçe limitlerini ve eşik kurallarını yönetir. Eşikleri değerlendirmek için İşlemler’den ilgili harcama toplamını alır. | Bütçe politikası değiştiğinde işlem kayıtlarına veya harcama toplamını üreten kurallara müdahale gerekmez. |
+| **Tekrarlayan İşlemler** | Kira, abonelik veya maaş gibi aylık tekrarlayan kuralları yönetir, kesişen dönemli mükerrer kuralları `409` ile engeller ve `uq_islemler_tekrarlayan_ay` + savepoint ile eşzamanlı çift üretim olmadan işlemleri oluşturur. | Dönemsel üretim ve çakışma kuralları tek yerde toplanır. |
+| **Yönetim** | Yalnızca `yonetici` rolü için ortak varsayılan kategorileri (`islemSayisi`, `butceSayisi`, `tekrarlayanSayisi` sayaçlarıyla) ve anonim sistem özetini sunar. | Kişisel işlem ve bakiye verilerine dokunmadan sistem düzeyinde bakım sağlar. |
 
 ## Modül işbirliği
 
@@ -34,33 +36,40 @@ sequenceDiagram
     actor U as Kullanıcı
     participant I as İçe Aktarma
     participant H as Hesaplar
+    participant R as Tekrarlayan İşlemler
     participant T as İşlemler
 
-    U->>I: Seçilen banka hesabına döküm yükle
-    I->>H: Oturumdaki kullanıcı için sahipliği doğrula
+    U->>I: Seçilen banka hesabına döküm önizle/yükle
+    I->>H: Oturumdaki kullanıcı için sahipliği ve banka türünü doğrula
     H-->>I: Sahiplik sonucu
     alt Hesap kullanıcıya ait
-        I->>I: Dosyayı ve satırları doğrula, aday işlemleri dönüştür
-        opt Doğrulama ve yükleme kuralları kayda izin veriyor
-            I->>T: Aday işlemleri seçilen hesap için kaydet
-            T-->>I: Kayıt sonucu
+        I->>I: Dosya SHA-256 ve satır parmak izi denetimi
+        I->>R: Aynı yöndeki kurallarla tutar veya kelime çakışmasını ara
+        R-->>I: Tekrarlayan aday listesi (eslesmeNedeni)
+        alt Çakışma adayı var ve onay yok
+            I-->>U: 409 / Önizleme uyarısı ve eşleştirme seçimi göster
+            U->>I: Eşleşmeleri seç ve uyarilariOnayla=true gönder
         end
-        I-->>U: Yükleme sonucu ve varsa satır hataları
+        I->>T: Normal ve eslendi=true satırlarını kaydet (toplamlara eşlenen katılmaz)
+        T-->>I: Kayıt sonucu (eklenen, eşlenen, atlanan)
+        I-->>U: Aktarım özeti (sonradan İşlemler'de eşleşme değiştirilebilir)
     else Hesap sahipliği doğrulanamadı
-        I-->>U: Yüklemeyi reddet
+        I-->>U: Yüklemeyi reddet (404)
     end
 ```
 
 Akış, kullanıcı oturumu doğrulandıktan sonra başlar. Örneğin Excel’deki bir tarih hücresini ortak biçime İçe Aktarma dönüştürür. Dönüştürülen işlemin kayıt kurallarını ve ilgili hesaba yazılmasını İşlemler yönetir. Dosyadan gelen bir satır hatasını kullanıcıya İçe Aktarma bildirir.
 
-## Karar bekleyen davranışlar
+## Karara bağlanan davranışlar
 
-| Konu | Karar verilmesi gereken nokta |
+| Konu | Uygulanan karar |
 | --- | --- |
-| Aynı dosyanın yeniden yüklenmesi | Aynı hesap için tekrar yüklemenin nasıl tanınacağı ve kullanıcıya hangi sonucun gösterileceği. |
-| Çakışan dökümler | Farklı dosyalarda aynı işlem bulunabileceğinde eşleştirme kanıtı, belirsiz eşleşmenin ele alınması ve kullanıcıya verilecek sonuç. |
-| Karışık geçerlilikte satırlar | Geçerli ve hatalı satırlar birlikte geldiğinde yüklemenin bütünüyle reddedilmesi veya geçerli satırların kaydedilmesi. |
-| Bütçe eşikleri | Kullanım oranı tam **%80** veya tam **%100** olduğunda uygulanacak davranış. Gereksinim dokümanındaki farklı tarifler için karar bekleniyor. |
+| Aynı dosyanın yeniden yüklenmesi | Aynı hesap için aynı `dosya_sha256` özetli dosya ikinci kez yüklendiğinde `409 Conflict` döndürülür. |
+| Çakışan döküm satırları | Önceki döküm satırlarıyla `satir_parmak_izi` eşleşenler önizlemede **Mükerrer (atlanacak)** olarak işaretlenir ve aktarımda atlanır. |
+| Döküm ↔ tekrarlayan çakışması | Aynı yönde birebir tutar (açıklama boş olsa bile) veya açıklama/kategori kelime örtüşmesi varsa aktarım öncesi uyarı verilir (`uyarilariOnayla=false` iken `409`). Eşlenen satırlar `eslendi=true` kaydedilir, bakiye/rapor/özet/aktarım toplamlarına katılmaz ve `PATCH /islemler/{id}/eslesme` ile sonradan değiştirilebilir. |
+| Yinelenen tekrarlayan kural ve kategori | Kesişen dönemli aynı tekrarlayan kural ve aynı ad (`casefold`)+türde özel/varsayılan kategori oluşturma `409 Conflict` döndürür. |
+| Karışık geçerlilikte satırlar | Hatalı satır bulunduğunda yükleme atomik olarak reddedilir (`422`), hiçbir satır yazılmaz. |
+| Bütçe eşikleri | Tam **%80** turuncu (`uyari`), tam **%100** kırmızı (`asim`) olacak biçimde `>=` kuralı uygulanır. |
 
 ## Değerlendirme ölçütleri
 

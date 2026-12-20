@@ -5,8 +5,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import Field, StrictInt, field_validator
 from sqlalchemy import and_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from .dokum_ayristirici import metin_normallestir
 from .guvenlik import mevcut_kullanici
 from .hesaplar import HesapServisi
 from .islemler import IslemCiktisi
@@ -26,6 +28,18 @@ def _sonraki_ay(ay: str) -> str:
     if ay_no == 12:
         return f"{yil + 1:04d}-01"
     return f"{yil:04d}-{ay_no + 1:02d}"
+
+
+def _ay_araliklari_kesisir_mi(
+    bas1: str,
+    bit1: str | None,
+    bas2: str,
+    bit2: str | None,
+) -> bool:
+    """İki [baslangic_ayi, bitis_ayi] döneminin kesişip kesişmediğini kontrol eder."""
+    ust1 = bit1 if bit1 is not None else "9999-12"
+    ust2 = bit2 if bit2 is not None else "9999-12"
+    return bas1 <= ust2 and bas2 <= ust1
 
 
 class TekrarlayanIslemGirdisi(CamelModel):
@@ -180,10 +194,40 @@ class TekrarlayanIslemServisi:
         kural, hesap_ad, kategori_ad, kategori_tur = satir
         return self._cikti_olustur(kural, hesap_ad, kategori_ad, kategori_tur)
 
+    def _yinelenen_kural_kontrolu(
+        self,
+        girdi: TekrarlayanIslemGirdisi,
+        haric_id: int | None = None,
+    ) -> None:
+        mevcutlar = self.oturum.scalars(
+            select(TekrarlayanIslem).where(
+                TekrarlayanIslem.kullanici_id == self.kullanici_id,
+                TekrarlayanIslem.hesap_id == girdi.hesap_id,
+                TekrarlayanIslem.kategori_id == girdi.kategori_id,
+                TekrarlayanIslem.gun == girdi.gun,
+                TekrarlayanIslem.tutar_kurus == girdi.tutar_kurus,
+            )
+        ).all()
+        norm_aciklama = metin_normallestir(girdi.aciklama)
+        for mevcut in mevcutlar:
+            if haric_id is not None and mevcut.id == haric_id:
+                continue
+            if metin_normallestir(mevcut.aciklama) == norm_aciklama and _ay_araliklari_kesisir_mi(
+                girdi.baslangic_ayi,
+                girdi.bitis_ayi,
+                mevcut.baslangic_ayi,
+                mevcut.bitis_ayi,
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Bu hesap, kategori, gün, tutar ve dönemle çakışan bir tekrarlayan işlem kuralı zaten var.",
+                )
+
     def olustur(self, girdi: TekrarlayanIslemGirdisi) -> TekrarlayanIslemCiktisi:
         self._ay_araligi_dogrula(girdi.baslangic_ayi, girdi.bitis_ayi)
         hesap = self.hesap_servisi.getir(girdi.hesap_id)
         kategori = self.kategori_servisi.erisilebilir_getir(girdi.kategori_id)
+        self._yinelenen_kural_kontrolu(girdi)
 
         kural = TekrarlayanIslem(
             kullanici_id=self.kullanici_id,
@@ -210,6 +254,7 @@ class TekrarlayanIslemServisi:
         self._ay_araligi_dogrula(girdi.baslangic_ayi, girdi.bitis_ayi)
         hesap = self.hesap_servisi.getir(girdi.hesap_id)
         kategori = self.kategori_servisi.erisilebilir_getir(girdi.kategori_id)
+        self._yinelenen_kural_kontrolu(girdi, haric_id=kural.id)
 
         kural.hesap_id = hesap.id
         kural.kategori_id = kategori.id
@@ -242,6 +287,7 @@ class TekrarlayanIslemServisi:
         ).all()
 
         uretilen_kayitlar: list[tuple[Islem, str, str, str]] = []
+        imlec_degisti = False
         for kural, hesap_ad, kategori_ad, kategori_tur in kurallar:
             baslangic = (
                 kural.baslangic_ayi
@@ -264,16 +310,28 @@ class TekrarlayanIslemServisi:
                     kullanici_id=self.kullanici_id,
                     hesap_id=kural.hesap_id,
                     kategori_id=kural.kategori_id,
+                    tekrarlayan_islem_id=kural.id,
+                    tekrarlayan_ay=ay,
                     tutar_kurus=kural.tutar_kurus,
                     tarih=islem_tarihi,
                     aciklama=kural.aciklama,
                 )
-                self.oturum.add(yeni_islem)
-                kural.son_uretilen_ay = ay
-                uretilen_kayitlar.append((yeni_islem, hesap_ad, kategori_ad, kategori_tur))
+                try:
+                    # Savepoint ile paralel üretimde (tekrarlayan_islem_id, tekrarlayan_ay)
+                    # tekillik ihlalini yakalayıp çift kayıt üretmeden imleci ilerletiriz.
+                    with self.oturum.begin_nested():
+                        self.oturum.add(yeni_islem)
+                        self.oturum.flush()
+                    uretilen_kayitlar.append((yeni_islem, hesap_ad, kategori_ad, kategori_tur))
+                except IntegrityError:
+                    pass
+
+                if kural.son_uretilen_ay is None or ay > kural.son_uretilen_ay:
+                    kural.son_uretilen_ay = ay
+                    imlec_degisti = True
                 ay = _sonraki_ay(ay)
 
-        if uretilen_kayitlar:
+        if uretilen_kayitlar or imlec_degisti:
             self.oturum.commit()
             for islem, _, _, _ in uretilen_kayitlar:
                 self.oturum.refresh(islem)
@@ -290,6 +348,7 @@ class TekrarlayanIslemServisi:
                 tarih=islem.tarih,
                 aciklama=islem.aciklama,
                 ice_aktarma_id=islem.ice_aktarma_id,
+                tekrarlayan_islem_id=islem.tekrarlayan_islem_id,
             )
             for islem, hesap_ad, kategori_ad, kategori_tur in uretilen_kayitlar
         ]

@@ -7,12 +7,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import Field, StrictInt, field_validator
 from sqlalchemy import and_, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from .guvenlik import mevcut_kullanici
 from .hesaplar import HesapServisi
 from .kategoriler import KategoriServisi, KategoriTuru
-from .modeller import Hesap, Islem, Kategori, Kullanici
+from .modeller import Hesap, Islem, Kategori, Kullanici, TekrarlayanIslem
 from .semalar import CamelModel
 from .veritabani import veritabani_oturumu
 
@@ -77,6 +77,13 @@ class IslemGuncelleGirdisi(IslemGirdisi):
     """Mevcut gelir veya gider işlemini güncelleme girdi şeması."""
 
 
+class IslemEslesmeGirdisi(CamelModel):
+    """İşlemin tekrarlayan kuralla eşlenme durumunu güncelleme girdi şeması."""
+
+    eslendi: bool
+    tekrarlayan_islem_id: StrictInt | None = Field(default=None, gt=0)
+
+
 class IslemCiktisi(CamelModel):
     """Hesap ve kategori bilgileriyle zenginleştirilmiş işlem çıktı şeması."""
 
@@ -90,6 +97,10 @@ class IslemCiktisi(CamelModel):
     tarih: date
     aciklama: str
     ice_aktarma_id: int | None = None
+    tekrarlayan_islem_id: int | None = None
+    eslendi: bool = False
+    eslesen_tekrarlayan_id: int | None = None
+    eslesen_tekrarlayan_ad: str | None = None
 
 
 class IslemListeYaniti(CamelModel):
@@ -112,12 +123,15 @@ class IslemServisi:
         self.kategori_servisi = KategoriServisi(oturum, kullanici_id)
 
     def _detay_sorgusu(self):
+        kural_kat = aliased(Kategori)
         return (
             select(
                 Islem,
                 Hesap.ad.label("hesap_ad"),
                 Kategori.ad.label("kategori_ad"),
                 Kategori.tur.label("kategori_tur"),
+                TekrarlayanIslem.aciklama.label("eslesen_aciklama"),
+                kural_kat.ad.label("eslesen_kategori_ad"),
             )
             .join(
                 Hesap,
@@ -127,6 +141,14 @@ class IslemServisi:
                 ),
             )
             .join(Kategori, Kategori.id == Islem.kategori_id)
+            .outerjoin(
+                TekrarlayanIslem,
+                and_(
+                    TekrarlayanIslem.id == Islem.eslesen_tekrarlayan_id,
+                    TekrarlayanIslem.kullanici_id == Islem.kullanici_id,
+                ),
+            )
+            .outerjoin(kural_kat, kural_kat.id == TekrarlayanIslem.kategori_id)
             .where(Islem.kullanici_id == self.kullanici_id)
         )
 
@@ -136,7 +158,18 @@ class IslemServisi:
         hesap_ad: str,
         kategori_ad: str,
         kategori_tur: str,
+        eslesen_aciklama: str | None = None,
+        eslesen_kategori_ad: str | None = None,
     ) -> IslemCiktisi:
+        if islem.eslesen_tekrarlayan_id is None:
+            eslesen_ad = None
+        elif eslesen_aciklama and eslesen_aciklama.strip():
+            eslesen_ad = eslesen_aciklama.strip()
+        elif eslesen_kategori_ad:
+            eslesen_ad = f"{eslesen_kategori_ad} (Tekrarlayan)"
+        else:
+            eslesen_ad = None
+
         return IslemCiktisi(
             id=islem.id,
             hesap_id=islem.hesap_id,
@@ -148,6 +181,10 @@ class IslemServisi:
             tarih=islem.tarih,
             aciklama=islem.aciklama,
             ice_aktarma_id=islem.ice_aktarma_id,
+            tekrarlayan_islem_id=islem.tekrarlayan_islem_id,
+            eslendi=islem.eslendi,
+            eslesen_tekrarlayan_id=islem.eslesen_tekrarlayan_id,
+            eslesen_tekrarlayan_ad=eslesen_ad,
         )
 
     def _suzgec_kosullari(
@@ -157,6 +194,7 @@ class IslemServisi:
         hesap_id: int | None,
         kategori_id: int | None,
         tur: KategoriTuru | None,
+        eslendi: bool | None = None,
     ) -> list:
         kosullar = [Islem.kullanici_id == self.kullanici_id]
         if baslangic is not None:
@@ -169,6 +207,8 @@ class IslemServisi:
             kosullar.append(Islem.kategori_id == kategori_id)
         if tur is not None:
             kosullar.append(Kategori.tur == tur)
+        if eslendi is not None:
+            kosullar.append(Islem.eslendi.is_(eslendi))
         return kosullar
 
     def _kayit_getir(self, islem_id: int) -> Islem:
@@ -189,6 +229,7 @@ class IslemServisi:
         hesap_id: int | None = None,
         kategori_id: int | None = None,
         tur: KategoriTuru | None = None,
+        eslendi: bool | None = None,
         sayfa: int = 1,
         boyut: int = 20,
     ) -> IslemListeYaniti:
@@ -204,6 +245,7 @@ class IslemServisi:
             hesap_id=hesap_id,
             kategori_id=kategori_id,
             tur=tur,
+            eslendi=eslendi,
         )
 
         sayim_sorgusu = select(func.count(Islem.id))
@@ -222,8 +264,22 @@ class IslemServisi:
         ).all()
 
         ogeler = [
-            self._cikti_olustur(islem, hesap_ad, kategori_ad, kategori_tur)
-            for islem, hesap_ad, kategori_ad, kategori_tur in satirlar
+            self._cikti_olustur(
+                islem,
+                hesap_ad,
+                kategori_ad,
+                kategori_tur,
+                eslesen_aciklama,
+                eslesen_kategori_ad,
+            )
+            for (
+                islem,
+                hesap_ad,
+                kategori_ad,
+                kategori_tur,
+                eslesen_aciklama,
+                eslesen_kategori_ad,
+            ) in satirlar
         ]
         toplam_sayfa = (toplam + boyut - 1) // boyut
         return IslemListeYaniti(
@@ -240,8 +296,22 @@ class IslemServisi:
         ).one_or_none()
         if satir is None:
             raise HTTPException(status_code=404, detail="İşlem bulunamadı.")
-        islem, hesap_ad, kategori_ad, kategori_tur = satir
-        return self._cikti_olustur(islem, hesap_ad, kategori_ad, kategori_tur)
+        (
+            islem,
+            hesap_ad,
+            kategori_ad,
+            kategori_tur,
+            eslesen_aciklama,
+            eslesen_kategori_ad,
+        ) = satir
+        return self._cikti_olustur(
+            islem,
+            hesap_ad,
+            kategori_ad,
+            kategori_tur,
+            eslesen_aciklama,
+            eslesen_kategori_ad,
+        )
 
     def olustur(self, girdi: IslemOlusturGirdisi) -> IslemCiktisi:
         hesap = self.hesap_servisi.getir(girdi.hesap_id)
@@ -265,13 +335,67 @@ class IslemServisi:
         hesap = self.hesap_servisi.getir(girdi.hesap_id)
         kategori = self.kategori_servisi.erisilebilir_getir(girdi.kategori_id)
 
+        if islem.eslendi and islem.eslesen_tekrarlayan_id is not None:
+            eslesen_tur = self.oturum.scalar(
+                select(Kategori.tur)
+                .join(TekrarlayanIslem, TekrarlayanIslem.kategori_id == Kategori.id)
+                .where(TekrarlayanIslem.id == islem.eslesen_tekrarlayan_id)
+            )
+            if eslesen_tur is not None and eslesen_tur != kategori.tur:
+                islem.eslesen_tekrarlayan_id = None
+
         islem.hesap_id = hesap.id
         islem.kategori_id = kategori.id
         islem.tutar_kurus = girdi.tutar_kurus
         islem.tarih = girdi.tarih
         islem.aciklama = girdi.aciklama
         self.oturum.commit()
-        return self._cikti_olustur(islem, hesap.ad, kategori.ad, kategori.tur)
+        return self.detay_getir(islem.id)
+
+    def eslesme_guncelle(
+        self,
+        islem_id: int,
+        girdi: IslemEslesmeGirdisi,
+    ) -> IslemCiktisi:
+        islem = self._kayit_getir(islem_id)
+        islem_kategori = self.kategori_servisi.erisilebilir_getir(islem.kategori_id)
+
+        if girdi.eslendi:
+            if islem.tekrarlayan_islem_id is not None:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Tekrarlayan kuraldan otomatik üretilen işlem eşlendi olarak işaretlenemez.",
+                )
+            if girdi.tekrarlayan_islem_id is not None:
+                satir = self.oturum.execute(
+                    select(TekrarlayanIslem, Kategori.tur)
+                    .join(Kategori, Kategori.id == TekrarlayanIslem.kategori_id)
+                    .where(
+                        TekrarlayanIslem.id == girdi.tekrarlayan_islem_id,
+                        TekrarlayanIslem.kullanici_id == self.kullanici_id,
+                    )
+                ).one_or_none()
+                if satir is None:
+                    raise HTTPException(
+                        status_code=404,
+                        detail="Tekrarlayan işlem kuralı bulunamadı.",
+                    )
+                kural, kural_tur = satir
+                if kural_tur != islem_kategori.tur:
+                    raise HTTPException(
+                        status_code=422,
+                        detail="İşlem yalnızca aynı türdeki (gelir/gider) bir tekrarlayan kuralla eşleştirilebilir.",
+                    )
+                islem.eslesen_tekrarlayan_id = kural.id
+            else:
+                islem.eslesen_tekrarlayan_id = None
+            islem.eslendi = True
+        else:
+            islem.eslendi = False
+            islem.eslesen_tekrarlayan_id = None
+
+        self.oturum.commit()
+        return self.detay_getir(islem.id)
 
     def sil(self, islem_id: int) -> None:
         islem = self._kayit_getir(islem_id)
@@ -285,6 +409,7 @@ class IslemServisi:
         hesap_id: int | None = None,
         kategori_id: int | None = None,
         tur: KategoriTuru | None = None,
+        eslendi: bool | None = None,
     ) -> str:
         """Seçili süzgeçlere uyan işlemleri UTF-8 BOM'lu CSV metni olarak döndürür."""
         if baslangic is not None and bitis is not None and baslangic > bitis:
@@ -299,6 +424,7 @@ class IslemServisi:
             hesap_id=hesap_id,
             kategori_id=kategori_id,
             tur=tur,
+            eslendi=eslendi,
         )
         satirlar = self.oturum.execute(
             self._detay_sorgusu()
@@ -308,12 +434,13 @@ class IslemServisi:
 
         tampon = io.StringIO(newline="")
         yazici = csv.writer(tampon)
-        yazici.writerow(["tarih", "tur", "tutar", "kategori", "hesap", "aciklama"])
-        for islem, hesap_ad, kategori_ad, kategori_tur in satirlar:
+        yazici.writerow(["tarih", "tur", "durum", "tutar", "kategori", "hesap", "aciklama"])
+        for islem, hesap_ad, kategori_ad, kategori_tur, _, _ in satirlar:
             yazici.writerow(
                 [
                     islem.tarih.isoformat(),
                     kategori_tur,
+                    "eslendi" if islem.eslendi else "normal",
                     _kurus_tr_metin(islem.tutar_kurus),
                     _csv_hucre_guvenli(kategori_ad),
                     _csv_hucre_guvenli(hesap_ad),
@@ -339,6 +466,7 @@ def islemleri_listele(
     hesap_id: Annotated[int | None, Query(alias="hesapId", gt=0)] = None,
     kategori_id: Annotated[int | None, Query(alias="kategoriId", gt=0)] = None,
     tur: Annotated[KategoriTuru | None, Query()] = None,
+    eslendi: Annotated[bool | None, Query()] = None,
     sayfa: Annotated[int, Query(ge=1)] = 1,
     boyut: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> IslemListeYaniti:
@@ -352,6 +480,7 @@ def islemleri_listele(
         hesap_id=hesap_id,
         kategori_id=kategori_id,
         tur=tur,
+        eslendi=eslendi,
         sayfa=sayfa,
         boyut=boyut,
     )
@@ -374,6 +503,7 @@ def islemleri_disa_aktar_csv(
     hesap_id: Annotated[int | None, Query(alias="hesapId", gt=0)] = None,
     kategori_id: Annotated[int | None, Query(alias="kategoriId", gt=0)] = None,
     tur: Annotated[KategoriTuru | None, Query()] = None,
+    eslendi: Annotated[bool | None, Query()] = None,
 ) -> Response:
     """Süzülen işlemleri CSV dosyası (text/csv) olarak dışa aktarır."""
     csv_metni = servis.disa_aktar_csv(
@@ -382,6 +512,7 @@ def islemleri_disa_aktar_csv(
         hesap_id=hesap_id,
         kategori_id=kategori_id,
         tur=tur,
+        eslendi=eslendi,
     )
     return Response(
         content=csv_metni,
@@ -407,6 +538,16 @@ def islem_guncelle(
 ) -> IslemCiktisi:
     """Kullanıcıya ait mevcut bir işlemi günceller."""
     return servis.guncelle(islem_id, girdi)
+
+
+@router.patch("/{islem_id}/eslesme", response_model=IslemCiktisi)
+def islem_eslesme_guncelle(
+    islem_id: int,
+    girdi: IslemEslesmeGirdisi,
+    servis: Annotated[IslemServisi, Depends(islem_servisi_getir)],
+) -> IslemCiktisi:
+    """Kullanıcıya ait işlemin tekrarlayan eşlenme durumunu günceller."""
+    return servis.eslesme_guncelle(islem_id, girdi)
 
 
 @router.delete("/{islem_id}", status_code=204)

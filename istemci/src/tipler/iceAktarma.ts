@@ -2,6 +2,18 @@ import type { KategoriTuru } from './kategori'
 
 export type DokumBicimi = 'csv' | 'xlsx'
 export type DokumSablonu = 'vakifbank' | 'genel'
+export type EslesmeNedeni = 'tutar_ve_aciklama' | 'tutar' | 'aciklama'
+
+export interface TekrarlayanAday {
+  tekrarlayanId: number
+  aciklama: string
+  kategoriAd: string
+  hesapId: number
+  hesapAd: string
+  tutarKurus: number
+  gun: number
+  eslesmeNedeni: EslesmeNedeni
+}
 
 export interface DokumSatirOnizleme {
   satirNo: number
@@ -12,6 +24,7 @@ export interface DokumSatirOnizleme {
   kategoriId: number
   kategoriAd: string
   mukerrer: boolean
+  tekrarlayanAdaylari: TekrarlayanAday[]
 }
 
 export interface DokumOnizlemeYaniti {
@@ -21,6 +34,7 @@ export interface DokumOnizlemeYaniti {
   toplamSatir: number
   yeniSatirSayisi: number
   atlananMukerrerSayisi: number
+  tekrarlayanUyariSayisi: number
   toplamGelirKurus: number
   toplamGiderKurus: number
   satirlar: DokumSatirOnizleme[]
@@ -33,6 +47,7 @@ export interface DokumAktarmaYaniti {
   bicim: DokumBicimi
   sablon: DokumSablonu
   eklenenSayisi: number
+  eslenenSayisi: number
   atlananMukerrerSayisi: number
   toplamGelirKurus: number
   toplamGiderKurus: number

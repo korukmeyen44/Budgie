@@ -9,11 +9,22 @@ import type { Hesap } from '../tipler/hesap'
 import type {
   DokumAktarmaYaniti,
   DokumOnizlemeYaniti,
+  EslesmeNedeni,
   IceAktarmaOzeti,
 } from '../tipler/iceAktarma'
 import type { Kategori } from '../tipler/kategori'
 import { kurustanTlBicimle } from '../yardimcilar/para'
 import { isoTarihBicimle } from '../yardimcilar/tarih'
+
+function eslesmeNedeniEtiketi(neden: EslesmeNedeni): string {
+  if (neden === 'tutar_ve_aciklama') {
+    return 'Tutar + açıklama eşleşti'
+  }
+  if (neden === 'tutar') {
+    return 'Tutar eşleşti'
+  }
+  return 'Açıklama eşleşti'
+}
 
 interface SayfaVerisi {
   anahtar: string
@@ -68,6 +79,7 @@ export function DokumYuklemeSayfasi() {
   )
   const [formHatasi, setFormHatasi] = useState<string | null>(null)
   const [onizleme, setOnizleme] = useState<DokumOnizlemeYaniti | null>(null)
+  const [seciliEslesmeler, setSeciliEslesmeler] = useState<Record<number, number>>({})
   const [aktarmaSonucu, setAktarmaSonucu] = useState<DokumAktarmaYaniti | null>(null)
 
   useEffect(() => {
@@ -174,8 +186,10 @@ export function DokumYuklemeSayfasi() {
     try {
       const sonuc = await dokumOnizle(belirtec, gecerliHesapId, veri)
       setOnizleme(sonuc)
+      setSeciliEslesmeler({})
     } catch (yakalanan) {
       setOnizleme(null)
+      setSeciliEslesmeler({})
       if (yakalanan instanceof ApiHatasi) {
         setFormHatasi(yakalanan.ayrinti)
       } else {
@@ -184,6 +198,31 @@ export function DokumYuklemeSayfasi() {
     } finally {
       setIslemDurumu('bosta')
     }
+  }
+
+  function onerilenleriEslestir() {
+    if (!onizleme) {
+      return
+    }
+    const yeniSecim: Record<number, number> = {}
+    for (const satir of onizleme.satirlar) {
+      if (!satir.mukerrer && satir.tekrarlayanAdaylari.length > 0) {
+        yeniSecim[satir.satirNo] = satir.tekrarlayanAdaylari[0].tekrarlayanId
+      }
+    }
+    setSeciliEslesmeler(yeniSecim)
+  }
+
+  function satirEslesmeDegistir(satirNo: number, tekrarlayanId: number | null) {
+    setSeciliEslesmeler((onceki) => {
+      const kopya = { ...onceki }
+      if (tekrarlayanId === null) {
+        delete kopya[satirNo]
+      } else {
+        kopya[satirNo] = tekrarlayanId
+      }
+      return kopya
+    })
   }
 
   async function dokumuAktar(olay: FormEvent<HTMLFormElement>) {
@@ -198,11 +237,40 @@ export function DokumYuklemeSayfasi() {
       return
     }
 
+    // Kullanıcı önizleme yapmadan doğrudan aktarırsa önce tekrarlayan çakışması denetlenir;
+    // uyarı varsa veritabanına yazmadan seçim ekranı açılır.
+    if (!onizleme) {
+      setIslemDurumu('onizleniyor')
+      try {
+        const kontrol = await dokumOnizle(belirtec, gecerliHesapId, veri)
+        if (kontrol.tekrarlayanUyariSayisi > 0) {
+          setOnizleme(kontrol)
+          setSeciliEslesmeler({})
+          return
+        }
+      } catch (yakalanan) {
+        if (yakalanan instanceof ApiHatasi) {
+          setFormHatasi(yakalanan.ayrinti)
+        } else {
+          setFormHatasi('Döküm kontrol edilirken beklenmeyen bir hata oluştu.')
+        }
+        return
+      } finally {
+        setIslemDurumu('bosta')
+      }
+    }
+
+    if (onizleme && onizleme.tekrarlayanUyariSayisi > 0) {
+      veri.append('uyarilariOnayla', 'true')
+      veri.append('eslesmeler', JSON.stringify(seciliEslesmeler))
+    }
+
     setIslemDurumu('aktariliyor')
     try {
       const sonuc = await dokumAktar(belirtec, gecerliHesapId, veri)
       setAktarmaSonucu(sonuc)
       setOnizleme(null)
+      setSeciliEslesmeler({})
       setSeciliDosya(null)
       if (dosyaGirdisiRef.current) {
         dosyaGirdisiRef.current.value = ''
@@ -218,6 +286,32 @@ export function DokumYuklemeSayfasi() {
       setIslemDurumu('bosta')
     }
   }
+
+  const canliOnizlemeOzeti = useMemo(() => {
+    if (!onizleme) {
+      return null
+    }
+    let normalSayisi = 0
+    let eslenenSayisi = 0
+    let gelirKurus = 0
+    let giderKurus = 0
+    for (const satir of onizleme.satirlar) {
+      if (satir.mukerrer) {
+        continue
+      }
+      if (seciliEslesmeler[satir.satirNo] !== undefined) {
+        eslenenSayisi += 1
+        continue
+      }
+      normalSayisi += 1
+      if (satir.tur === 'gelir') {
+        gelirKurus += satir.tutarKurus
+      } else {
+        giderKurus += satir.tutarKurus
+      }
+    }
+    return { normalSayisi, eslenenSayisi, gelirKurus, giderKurus }
+  }, [onizleme, seciliEslesmeler])
 
   if (gecersizKimlik) {
     return (
@@ -318,6 +412,9 @@ export function DokumYuklemeSayfasi() {
                 {aktarmaSonucu.sablon === 'vakifbank' ? 'VakıfBank' : 'Genel'}{' '}
                 {aktarmaSonucu.bicim.toUpperCase()}) dosyasından{' '}
                 <strong>{aktarmaSonucu.eklenenSayisi}</strong> yeni işlem eklendi
+                {aktarmaSonucu.eslenenSayisi > 0
+                  ? ` (${aktarmaSonucu.eslenenSayisi} tanesi tekrarlayanla eşlendi ve hesaplamaya katılmadı)`
+                  : ''}
                 {aktarmaSonucu.atlananMukerrerSayisi > 0
                   ? `, ${aktarmaSonucu.atlananMukerrerSayisi} mükerrer satır atlandı`
                   : ''}
@@ -368,6 +465,7 @@ export function DokumYuklemeSayfasi() {
                     const dosya = olay.target.files?.[0] ?? null
                     setSeciliDosya(dosya)
                     setOnizleme(null)
+                    setSeciliEslesmeler({})
                     setAktarmaSonucu(null)
                     setFormHatasi(null)
                   }}
@@ -463,13 +561,15 @@ export function DokumYuklemeSayfasi() {
                 >
                   {islemDurumu === 'aktariliyor'
                     ? 'Aktarılıyor...'
-                    : 'İşlemleri aktar'}
+                    : onizleme && onizleme.tekrarlayanUyariSayisi > 0
+                      ? 'Seçimleri onayla ve aktar'
+                      : 'İşlemleri aktar'}
                 </button>
               </div>
             </form>
           </article>
 
-          {onizleme && (
+          {onizleme && canliOnizlemeOzeti && (
             <article className="kart tablo-karti" aria-live="polite">
               <div className="onizleme-baslik">
                 <div>
@@ -478,13 +578,50 @@ export function DokumYuklemeSayfasi() {
                     {onizleme.sablon === 'vakifbank' ? 'VakıfBank' : 'Genel'})
                   </h2>
                   <p className="aciklama">
-                    Toplam {onizleme.toplamSatir} satır: {onizleme.yeniSatirSayisi} yeni,{' '}
+                    Toplam {onizleme.toplamSatir} satır: {canliOnizlemeOzeti.normalSayisi} normal,{' '}
+                    {canliOnizlemeOzeti.eslenenSayisi} eşlenen (hesaplamaya dahil değil),{' '}
                     {onizleme.atlananMukerrerSayisi} mükerrer atlanacak · Gelir +
-                    {kurustanTlBicimle(onizleme.toplamGelirKurus)} / Gider -
-                    {kurustanTlBicimle(onizleme.toplamGiderKurus)}
+                    {kurustanTlBicimle(canliOnizlemeOzeti.gelirKurus)} / Gider -
+                    {kurustanTlBicimle(canliOnizlemeOzeti.giderKurus)}
                   </p>
                 </div>
               </div>
+
+              {onizleme.tekrarlayanUyariSayisi > 0 && (
+                <div className="uyari-kutu" role="alert">
+                  <div>
+                    <strong>
+                      {onizleme.tekrarlayanUyariSayisi} satır tekrarlayan işlemlerinizle
+                      çakışıyor olabilir.
+                    </strong>
+                    <p>
+                      Aynı tutara (açıklaması boş olsa bile) veya benzer açıklamaya sahip
+                      döküm satırlarını seçip <em>Eşlendi</em> olarak kaydedebilirsiniz.
+                      Eşlenen işlemler listenizde görünür fakat bakiye, rapor ve özet
+                      hesaplamalarına dahil edilmez. Kararınızı sonradan İşlemler
+                      sayfasından değiştirebilirsiniz.
+                    </p>
+                  </div>
+                  <div className="form-dugmeler">
+                    <button
+                      type="button"
+                      className="dugme ikincil kucuk"
+                      onClick={onerilenleriEslestir}
+                      disabled={islemDurumu !== 'bosta'}
+                    >
+                      Önerilenleri eşleştir
+                    </button>
+                    <button
+                      type="button"
+                      className="dugme ikincil kucuk"
+                      onClick={() => setSeciliEslesmeler({})}
+                      disabled={islemDurumu !== 'bosta'}
+                    >
+                      Seçimleri temizle
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="tablo-sarici">
                 <table className="islem-tablosu">
@@ -494,37 +631,115 @@ export function DokumYuklemeSayfasi() {
                       <th>Tarih</th>
                       <th>Kategori</th>
                       <th>Durum</th>
-                      <th>Açıklama</th>
+                      <th>Açıklama / Eşleştirme</th>
                       <th className="sag-hizali">Tutar</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {onizleme.satirlar.map((satir) => (
-                      <tr
-                        key={`${satir.satirNo}-${satir.tarih}-${satir.tutarKurus}`}
-                        className={satir.mukerrer ? 'satir-mukerrer' : undefined}
-                      >
-                        <td>#{satir.satirNo}</td>
-                        <td>{isoTarihBicimle(satir.tarih)}</td>
-                        <td>{satir.kategoriAd}</td>
-                        <td>
-                          <span
-                            className={
-                              satir.mukerrer
-                                ? 'tur-rozeti tur-mukerrer'
-                                : `tur-rozeti tur-${satir.tur}`
-                            }
-                          >
-                            {satir.mukerrer ? 'Mükerrer (atlanacak)' : 'Yeni'}
-                          </span>
-                        </td>
-                        <td>{satir.aciklama || '—'}</td>
-                        <td className={`sag-hizali tutar-${satir.tur}`}>
-                          {satir.tur === 'gelir' ? '+' : '-'}
-                          {kurustanTlBicimle(satir.tutarKurus)}
-                        </td>
-                      </tr>
-                    ))}
+                    {onizleme.satirlar.map((satir) => {
+                      const adayVar = !satir.mukerrer && satir.tekrarlayanAdaylari.length > 0
+                      const seciliKuralId = seciliEslesmeler[satir.satirNo]
+                      const eslendiSecili = seciliKuralId !== undefined
+                      const satirSinifi = satir.mukerrer
+                        ? 'satir-mukerrer'
+                        : eslendiSecili
+                          ? 'satir-eslendi'
+                          : adayVar
+                            ? 'satir-uyari'
+                            : undefined
+
+                      return (
+                        <tr
+                          key={`${satir.satirNo}-${satir.tarih}-${satir.tutarKurus}`}
+                          className={satirSinifi}
+                        >
+                          <td>#{satir.satirNo}</td>
+                          <td>{isoTarihBicimle(satir.tarih)}</td>
+                          <td>{satir.kategoriAd}</td>
+                          <td>
+                            <span
+                              className={
+                                satir.mukerrer
+                                  ? 'tur-rozeti tur-mukerrer'
+                                  : eslendiSecili
+                                    ? 'tur-rozeti tur-eslendi'
+                                    : adayVar
+                                      ? 'tur-rozeti tur-uyari'
+                                      : `tur-rozeti tur-${satir.tur}`
+                              }
+                            >
+                              {satir.mukerrer
+                                ? 'Mükerrer (atlanacak)'
+                                : eslendiSecili
+                                  ? 'Eşlendi'
+                                  : adayVar
+                                    ? 'Çakışma adayı'
+                                    : 'Yeni'}
+                            </span>
+                          </td>
+                          <td>
+                            <div>{satir.aciklama || '—'}</div>
+                            {adayVar && (
+                              <div className="eslesme-secici">
+                                <label className="onay-satiri kucuk-onay">
+                                  <input
+                                    type="checkbox"
+                                    checked={eslendiSecili}
+                                    onChange={(olay) =>
+                                      satirEslesmeDegistir(
+                                        satir.satirNo,
+                                        olay.target.checked
+                                          ? satir.tekrarlayanAdaylari[0].tekrarlayanId
+                                          : null,
+                                      )
+                                    }
+                                    disabled={islemDurumu !== 'bosta'}
+                                  />
+                                  <span>
+                                    Tekrarlayan ile eşleştir (
+                                    {eslesmeNedeniEtiketi(
+                                      satir.tekrarlayanAdaylari[0].eslesmeNedeni,
+                                    )}
+                                    )
+                                  </span>
+                                </label>
+                                {eslendiSecili && (
+                                  <select
+                                    aria-label={`Satır ${satir.satirNo} tekrarlayan eşleştirmesi`}
+                                    value={String(seciliKuralId)}
+                                    onChange={(olay) =>
+                                      satirEslesmeDegistir(
+                                        satir.satirNo,
+                                        Number(olay.target.value),
+                                      )
+                                    }
+                                    disabled={islemDurumu !== 'bosta'}
+                                  >
+                                    {satir.tekrarlayanAdaylari.map((aday) => (
+                                      <option
+                                        key={aday.tekrarlayanId}
+                                        value={aday.tekrarlayanId}
+                                      >
+                                        {aday.aciklama || aday.kategoriAd} —{' '}
+                                        {kurustanTlBicimle(aday.tutarKurus)} ({aday.hesapAd},{' '}
+                                        {eslesmeNedeniEtiketi(aday.eslesmeNedeni)})
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td className={`sag-hizali tutar-${satir.tur}`}>
+                            {satir.tur === 'gelir' ? '+' : '-'}
+                            {kurustanTlBicimle(satir.tutarKurus)}
+                            {eslendiSecili && (
+                              <div className="hesap-disi-not">Hesaplamaya dahil değil</div>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>

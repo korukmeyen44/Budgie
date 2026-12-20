@@ -82,6 +82,7 @@ class HesapServisi:
                 and_(
                     Islem.hesap_id == Hesap.id,
                     Islem.kullanici_id == Hesap.kullanici_id,
+                    Islem.eslendi.is_(False),
                 ),
             )
             .outerjoin(Kategori, Kategori.id == Islem.kategori_id)

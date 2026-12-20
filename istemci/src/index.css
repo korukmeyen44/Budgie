@@ -705,9 +705,93 @@ a:hover {
   background: #f6f7f6;
 }
 
+.satir-uyari {
+  background: #fff9ed;
+}
+
+.satir-eslendi {
+  background: #f1f6fb;
+}
+
 .tur-rozeti.tur-mukerrer {
   background: #eceeed;
   color: #4f6058;
+}
+
+.tur-rozeti.tur-uyari {
+  background: #ffefc9;
+  color: #7c4d00;
+}
+
+.tur-rozeti.tur-eslendi {
+  background: #ddebf8;
+  color: #164b7c;
+  margin-left: 0.35rem;
+}
+
+.uyari-kutu {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  margin: 0.9rem 1rem;
+  padding: 0.95rem 1.05rem;
+  border: 1px solid #f0c979;
+  border-radius: 10px;
+  background: #fff9ed;
+  color: #5c3a00;
+}
+
+.uyari-kutu p {
+  margin: 0.3rem 0 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.eslesme-secici {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 0.45rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--kenar);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.eslesme-secici select {
+  width: 100%;
+  max-width: 360px;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--kenar);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.onay-satiri.kucuk-onay {
+  font-size: 0.84rem;
+  color: #4f3500;
+}
+
+.hesap-disi-not {
+  margin-top: 0.25rem;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: #355a7a;
+}
+
+.tekrarlayan-etiketi {
+  display: inline-block;
+  margin-left: 0.45rem;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  background: #e9eff7;
+  color: #264873;
+  font-size: 0.74rem;
+  font-weight: 600;
+  vertical-align: middle;
 }
 
 .dokum-etiketi {

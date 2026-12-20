@@ -543,9 +543,9 @@ def test_islemler_csv_disa_aktarma_e4(
 
     satirlar = list(csv.reader(io.StringIO(yanit.text.lstrip("\ufeff"))))
     assert satirlar == [
-        ["tarih", "tur", "tutar", "kategori", "hesap", "aciklama"],
-        ["2026-11-10", "gider", "125,50", "Market", "Cüzdan", "'=SUM(A1:A2)"],
-        ["2026-11-01", "gelir", "3000,00", "Maaş", "Banka", "Kasım maaşı"],
+        ["tarih", "tur", "durum", "tutar", "kategori", "hesap", "aciklama"],
+        ["2026-11-10", "gider", "normal", "125,50", "Market", "Cüzdan", "'=SUM(A1:A2)"],
+        ["2026-11-01", "gelir", "normal", "3000,00", "Maaş", "Banka", "Kasım maaşı"],
     ]
 
     suzulu = api_istemcisi.get(
@@ -555,15 +555,173 @@ def test_islemler_csv_disa_aktarma_e4(
     assert suzulu.status_code == 200
     suzulu_satirlar = list(csv.reader(io.StringIO(suzulu.text.lstrip("\ufeff"))))
     assert len(suzulu_satirlar) == 2
-    assert suzulu_satirlar[1][2] == "125,50"
+    assert suzulu_satirlar[1][3] == "125,50"
 
     bos = api_istemcisi.get("/islemler/disa-aktar?baslangic=2025-01-01&bitis=2025-01-31", headers=baslik_a)
     assert bos.status_code == 200
     bos_satirlar = list(csv.reader(io.StringIO(bos.text.lstrip("\ufeff"))))
-    assert bos_satirlar == [["tarih", "tur", "tutar", "kategori", "hesap", "aciklama"]]
+    assert bos_satirlar == [["tarih", "tur", "durum", "tutar", "kategori", "hesap", "aciklama"]]
 
     gecersiz_aralik = api_istemcisi.get(
         "/islemler/disa-aktar?baslangic=2026-11-20&bitis=2026-11-10",
         headers=baslik_a,
     )
     assert gecersiz_aralik.status_code == 422
+
+
+def test_islem_eslesme_durumu_degistirme_ve_hesaplamadan_haric_tutma(
+    api_istemcisi: TestClient,
+    api_oturumu: Session,
+) -> None:
+    """PATCH /islemler/{id}/eslesme bakiye, rapor, bütçe ve süzgeçleri anında günceller."""
+    _, baslik_a = _kullanici_kaydet_ve_belirtec_al(api_istemcisi, "eslesme_a")
+    _, baslik_b = _kullanici_kaydet_ve_belirtec_al(api_istemcisi, "eslesme_b")
+
+    kat_gelir = Kategori(kullanici_id=None, ad="Kira", tur="gelir")
+    kat_gider = Kategori(kullanici_id=None, ad="Market", tur="gider")
+    api_oturumu.add_all([kat_gelir, kat_gider])
+    api_oturumu.commit()
+
+    hesap_a = _hesap_ac(api_istemcisi, baslik_a, "Banka A", "banka", 100_000)
+    hesap_b = _hesap_ac(api_istemcisi, baslik_b, "Banka B", "banka", 0)
+
+    kural_a = api_istemcisi.post(
+        "/tekrarlayan-islemler",
+        json={
+            "hesapId": hesap_a["id"],
+            "kategoriId": kat_gelir.id,
+            "tutarKurus": 3_000_000,
+            "gun": 1,
+            "baslangicAyi": "2099-01",
+            "aciklama": "Kira getirisi",
+        },
+        headers=baslik_a,
+    ).json()
+    kural_gider_a = api_istemcisi.post(
+        "/tekrarlayan-islemler",
+        json={
+            "hesapId": hesap_a["id"],
+            "kategoriId": kat_gider.id,
+            "tutarKurus": 500_000,
+            "gun": 5,
+            "baslangicAyi": "2099-01",
+            "aciklama": "Market paketi",
+        },
+        headers=baslik_a,
+    ).json()
+    kural_b = api_istemcisi.post(
+        "/tekrarlayan-islemler",
+        json={
+            "hesapId": hesap_b["id"],
+            "kategoriId": kat_gelir.id,
+            "tutarKurus": 3_000_000,
+            "gun": 1,
+            "baslangicAyi": "2099-01",
+            "aciklama": "B kira",
+        },
+        headers=baslik_b,
+    ).json()
+
+    islem = api_istemcisi.post(
+        "/islemler",
+        json={
+            "hesapId": hesap_a["id"],
+            "kategoriId": kat_gelir.id,
+            "tutarKurus": 3_000_000,
+            "tarih": "2026-11-10",
+            "aciklama": "Banka kira transferi",
+        },
+        headers=baslik_a,
+    ).json()
+
+    # Başka kullanıcının işlemi veya kuralı -> 404
+    assert (
+        api_istemcisi.patch(
+            f"/islemler/{islem['id']}/eslesme",
+            json={"eslendi": True, "tekrarlayanIslemId": kural_a["id"]},
+            headers=baslik_b,
+        ).status_code
+        == 404
+    )
+    assert (
+        api_istemcisi.patch(
+            f"/islemler/{islem['id']}/eslesme",
+            json={"eslendi": True, "tekrarlayanIslemId": kural_b["id"]},
+            headers=baslik_a,
+        ).status_code
+        == 404
+    )
+
+    # Farklı türde kural (gelir işlem <-> gider kural) -> 422
+    assert (
+        api_istemcisi.patch(
+            f"/islemler/{islem['id']}/eslesme",
+            json={"eslendi": True, "tekrarlayanIslemId": kural_gider_a["id"]},
+            headers=baslik_a,
+        ).status_code
+        == 422
+    )
+
+    # Eşlendi olarak işaretle -> bakiye ve aylık rapordan düşer, listede görünür.
+    esle = api_istemcisi.patch(
+        f"/islemler/{islem['id']}/eslesme",
+        json={"eslendi": True, "tekrarlayanIslemId": kural_a["id"]},
+        headers=baslik_a,
+    )
+    assert esle.status_code == 200
+    assert esle.json()["eslendi"] is True
+    assert esle.json()["eslesenTekrarlayanId"] == kural_a["id"]
+    assert esle.json()["eslesenTekrarlayanAd"] == "Kira getirisi"
+
+    hesap_sonra = api_istemcisi.get(f"/hesaplar/{hesap_a['id']}", headers=baslik_a).json()
+    assert hesap_sonra["guncelKurus"] == 100_000
+
+    rapor_sonra = api_istemcisi.get("/raporlar/aylik?ay=2026-11", headers=baslik_a).json()
+    assert rapor_sonra["toplamGelirKurus"] == 0
+    assert rapor_sonra["islemSayisi"] == 0
+
+    assert (
+        api_istemcisi.get("/islemler?eslendi=true", headers=baslik_a).json()["toplam"] == 1
+    )
+    assert (
+        api_istemcisi.get("/islemler?eslendi=false", headers=baslik_a).json()["toplam"] == 0
+    )
+
+    import csv
+    import io
+
+    csv_yanit = api_istemcisi.get("/islemler/disa-aktar?eslendi=true", headers=baslik_a)
+    csv_satirlar = list(csv.reader(io.StringIO(csv_yanit.text.lstrip("\ufeff"))))
+    assert csv_satirlar[1][2] == "eslendi"
+
+    # Eşleşmeyi kaldır -> bakiye ve rapora geri döner.
+    kaldir = api_istemcisi.patch(
+        f"/islemler/{islem['id']}/eslesme",
+        json={"eslendi": False, "tekrarlayanIslemId": None},
+        headers=baslik_a,
+    )
+    assert kaldir.status_code == 200
+    assert kaldir.json()["eslendi"] is False
+    assert kaldir.json()["eslesenTekrarlayanId"] is None
+    assert kaldir.json()["eslesenTekrarlayanAd"] is None
+
+    assert (
+        api_istemcisi.get(f"/hesaplar/{hesap_a['id']}", headers=baslik_a).json()["guncelKurus"]
+        == 3_100_000
+    )
+    assert (
+        api_istemcisi.get("/raporlar/aylik?ay=2026-11", headers=baslik_a).json()["toplamGelirKurus"]
+        == 3_000_000
+    )
+
+    # Otomatik üretilen tekrarlayan işlem eşlendi olarak işaretlenemez -> 422
+    uretim = api_istemcisi.post("/tekrarlayan-islemler/uret?ay=2099-01", headers=baslik_a).json()
+    oto_islem_id = uretim["islemler"][0]["id"]
+    assert (
+        api_istemcisi.patch(
+            f"/islemler/{oto_islem_id}/eslesme",
+            json={"eslendi": True, "tekrarlayanIslemId": None},
+            headers=baslik_a,
+        ).status_code
+        == 422
+    )

@@ -420,3 +420,124 @@ def test_saglik_uc_noktasi() -> None:
         yanit = istemci.get("/saglik")
     assert yanit.status_code == 200
     assert yanit.json() == {"durum": "hazir"}
+
+
+def test_tekrarlayan_tekillik_ve_eslendi_kisitlari(oturum: Session) -> None:
+    """(tekrarlayan_islem_id, tekrarlayan_ay) tekilliği, otomatik işlem kısıtı ve SET NULL korunması."""
+    from app.modeller import TekrarlayanIslem
+
+    kullanici = Kullanici(kullanici_adi="kisit_kullanici", sifre_ozeti="ozet", rol="kullanici")
+    kategori = Kategori(kullanici_id=None, ad="Kira", tur="gelir")
+    oturum.add_all([kullanici, kategori])
+    oturum.flush()
+
+    hesap = Hesap(kullanici_id=kullanici.id, ad="Banka", tur="banka", acilis_kurus=0)
+    oturum.add(hesap)
+    oturum.flush()
+
+    kural = TekrarlayanIslem(
+        kullanici_id=kullanici.id,
+        hesap_id=hesap.id,
+        kategori_id=kategori.id,
+        tutar_kurus=4_000_000,
+        aciklama="Kira getirisi",
+        gun=1,
+        baslangic_ayi="2026-12",
+        etkin=True,
+    )
+    oturum.add(kural)
+    oturum.commit()
+    kural_id = kural.id
+
+    # Birden fazla normal (tekrarlayan_islem_id=None, tekrarlayan_ay=None) işlem serbesttir.
+    oturum.add_all(
+        [
+            Islem(
+                kullanici_id=kullanici.id,
+                hesap_id=hesap.id,
+                kategori_id=kategori.id,
+                tutar_kurus=1_000,
+                tarih=date(2026, 12, 1),
+                aciklama="Normal 1",
+            ),
+            Islem(
+                kullanici_id=kullanici.id,
+                hesap_id=hesap.id,
+                kategori_id=kategori.id,
+                tutar_kurus=1_000,
+                tarih=date(2026, 12, 1),
+                aciklama="Normal 2",
+            ),
+            Islem(
+                kullanici_id=kullanici.id,
+                hesap_id=hesap.id,
+                kategori_id=kategori.id,
+                tekrarlayan_islem_id=kural_id,
+                tekrarlayan_ay="2026-12",
+                tutar_kurus=4_000_000,
+                tarih=date(2026, 12, 1),
+                aciklama="Otomatik kira",
+            ),
+        ]
+    )
+    oturum.commit()
+
+    # Aynı (tekrarlayan_islem_id, tekrarlayan_ay) çifti DB düzeyinde reddedilir.
+    oturum.add(
+        Islem(
+            kullanici_id=kullanici.id,
+            hesap_id=hesap.id,
+            kategori_id=kategori.id,
+            tekrarlayan_islem_id=kural_id,
+            tekrarlayan_ay="2026-12",
+            tutar_kurus=4_000_000,
+            tarih=date(2026, 12, 1),
+            aciklama="Mükerrer otomatik kira",
+        )
+    )
+    with pytest.raises(IntegrityError):
+        oturum.commit()
+    oturum.rollback()
+
+    # Otomatik üretilen işlem eslendi=True yapılamaz.
+    oturum.add(
+        Islem(
+            kullanici_id=kullanici.id,
+            hesap_id=hesap.id,
+            kategori_id=kategori.id,
+            tekrarlayan_islem_id=kural_id,
+            tekrarlayan_ay="2027-01",
+            eslendi=True,
+            tutar_kurus=4_000_000,
+            tarih=date(2027, 1, 1),
+            aciklama="Geçersiz kombinasyon",
+        )
+    )
+    with pytest.raises(IntegrityError):
+        oturum.commit()
+    oturum.rollback()
+
+    # Döküm/elle işlem eslendi=True ve eslesen_tekrarlayan_id=kural_id ile kaydedilir.
+    eslenen = Islem(
+        kullanici_id=kullanici.id,
+        hesap_id=hesap.id,
+        kategori_id=kategori.id,
+        eslendi=True,
+        eslesen_tekrarlayan_id=kural_id,
+        tutar_kurus=4_000_000,
+        tarih=date(2026, 12, 2),
+        aciklama="Bankadan gelen kira",
+    )
+    oturum.add(eslenen)
+    oturum.commit()
+    eslenen_id = eslenen.id
+
+    # Tekrarlayan kural silinince eslesen_tekrarlayan_id NULL olur ama eslendi=True korunur.
+    oturum.execute(delete(TekrarlayanIslem).where(TekrarlayanIslem.id == kural_id))
+    oturum.commit()
+    oturum.expire_all()
+
+    guncel_eslenen = oturum.get(Islem, eslenen_id)
+    assert guncel_eslenen is not None
+    assert guncel_eslenen.eslendi is True
+    assert guncel_eslenen.eslesen_tekrarlayan_id is None

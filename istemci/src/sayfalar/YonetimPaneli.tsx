@@ -346,7 +346,8 @@ export function YonetimPaneli() {
                           </div>
 
                           <span className="kategori-harcama-adet">
-                            {kategori.islemSayisi} işlem · {kategori.butceSayisi} bütçe
+                            {kategori.islemSayisi} işlem · {kategori.butceSayisi} bütçe ·{' '}
+                            {kategori.tekrarlayanSayisi} tekrarlayan
                           </span>
                         </div>
 

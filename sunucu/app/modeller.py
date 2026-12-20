@@ -255,13 +255,31 @@ class Islem(TabanModel):
         ),
         # İşlem tutarı daima pozitif kuruş olmalıdır; yönü (gelir/gider) kategoriden gelir.
         CheckConstraint("tutar_kurus > 0", name="ck_islemler_tutar_kurus_pozitif"),
+        # Aynı tekrarlayan kuralın aynı takvim ayı için paralel isteklerde ikinci kez
+        # üretilmesini veritabanı düzeyinde engeller (SQLite NULL değerleri çakıştırmaz).
+        UniqueConstraint(
+            "tekrarlayan_islem_id",
+            "tekrarlayan_ay",
+            name="uq_islemler_tekrarlayan_ay",
+        ),
+        CheckConstraint(
+            f"tekrarlayan_ay IS NULL OR ({_ay_bicim_kosulu('tekrarlayan_ay')})",
+            name="ck_islemler_tekrarlayan_ay_bicimi",
+        ),
+        # Otomatik üretilen tekrarlayan işlemin kendisi "eslendi" işaretlenemez.
+        CheckConstraint(
+            "NOT (tekrarlayan_islem_id IS NOT NULL AND eslendi = 1)",
+            name="ck_islemler_otomatik_eslenemez",
+        ),
         # İşlem listesi ve aylık rapor sorgularını (kullanıcı + tarih aralığı) hızlandırır.
         Index("ix_islemler_kullanici_tarih_id", "kullanici_id", "tarih", "id"),
+        Index("ix_islemler_kullanici_eslendi_tarih", "kullanici_id", "eslendi", "tarih"),
         # Hesap hareketleri ve bakiye sorgularını hızlandırır.
         Index("ix_islemler_hesap_tarih_id", "hesap_id", "tarih", "id"),
         Index("ix_islemler_kategori_id", "kategori_id"),
         Index("ix_islemler_hesap_parmak_izi", "hesap_id", "satir_parmak_izi"),
         Index("ix_islemler_ice_aktarma_id", "ice_aktarma_id"),
+        Index("ix_islemler_eslesen_tekrarlayan_id", "eslesen_tekrarlayan_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -276,6 +294,27 @@ class Islem(TabanModel):
     )
     ice_aktarma_id: Mapped[int | None] = mapped_column(
         Integer,
+        nullable=True,
+        default=None,
+    )
+    tekrarlayan_islem_id: Mapped[int | None] = mapped_column(
+        ForeignKey("tekrarlayan_islemler.id", ondelete="SET NULL"),
+        nullable=True,
+        default=None,
+    )
+    tekrarlayan_ay: Mapped[str | None] = mapped_column(
+        String(7),
+        nullable=True,
+        default=None,
+    )
+    eslendi: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="0",
+    )
+    eslesen_tekrarlayan_id: Mapped[int | None] = mapped_column(
+        ForeignKey("tekrarlayan_islemler.id", ondelete="SET NULL"),
         nullable=True,
         default=None,
     )

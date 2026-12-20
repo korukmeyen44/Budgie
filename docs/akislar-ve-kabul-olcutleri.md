@@ -106,6 +106,21 @@ Bütçe oluşturma için `201` ve başka kullanıcıya özel bütçe kategorisi 
 
 Tam %80 ve %100 eşikleri için PDF örnek kodundaki `>=` kuralı seçilmiştir: `%80` ve üstü turuncu (`uyari`), `%100` ve üstü kırmızı (`asim`) gösterilir. Ayrıntı için [teknik gereksinimlerdeki bütçe doluluğu](teknik-gereksinimler.md#5-bütçe-doluluğu) bölümüne bakın.
 
+## 7. Tekrarlayan işlemler ve çakışma korumaları
+
+Dayanak E4, E5, Z5 ve veri tutarlılığı iyileştirmeleri.
+
+| Kimlik | Senaryo | Beklenen sonuç | Doğrulama |
+| --- | --- | --- | --- |
+| ÇK-01 | Kullanıcının `30.000 TL` “Ev kira getirisi” (gelir) tekrarlayan kuralı vardır; banka dökümünde `30.000 TL` “Ev kira ödemesi” gelir satırı gelir. | Önizleme satırı `tutar_ve_aciklama` nedeni ile uyarır. Doğrudan `uyarilariOnayla=false` aktarımı `409` döner ve kayıt yazmaz. | API ve arayüz |
+| ÇK-02 | Kullanıcının `40.000 TL` “Ofis kira getirisi” (gelir) kuralı vardır; dökümde açıklama alanı **boş** `40.000 TL` gelir satırı vardır. | Önizleme satırı `tutar` nedeni ile uyarır. Aynı tutardaki ters yönlü (`gider`) satır bu gelir kuralıyla eşleşmez. | API ve arayüz |
+| ÇK-03 | Kullanıcı çakışan döküm satırını tekrarlayan kuralla eşleştirip onaylı aktarır. | İşlem `eslendi=true` ve `eslesenTekrarlayanId` ile kaydedilir; **İşlemler** ekranında “Eşlendi” rozetiyle görünür ancak aktarım toplamlarına, hesap bakiyesine, aylık rapora ve bütçe doluluğuna katılmaz. | API ve arayüz |
+| ÇK-04 | Eşleştirilmiş bir döküm satırının bağlı olduğu tekrarlayan kural silinir. | `eslesenTekrarlayanId` boşalır (`ON DELETE SET NULL`), ancak `eslendi=true` korunur ve bakiye/rapor değişmez. | API ve DB |
+| ÇK-05 | Kullanıcı **İşlemler** sayfasından `PATCH /islemler/{id}/eslesme` ile eşleşmeyi kaldırır veya normal bir işlemi sonradan tekrarlayan kuralla eşleştirir. | Eşlenme durumu güncellenir; hesap bakiyesi ve aylık rapor anında güncellenir. Otomatik üretilen işlemde (`tekrarlayanIslemId != null`) ve ters tür eşleştirmesinde `422`, yabancı işlem/kuralda `404` döner. | API ve arayüz |
+| ÇK-06 | Kullanıcı aynı hesap, kategori, gün, tutar, normalleştirilmiş açıklama ve kesişen dönemle ikinci tekrarlayan kural ekler veya günceller. | `409` döner ve ikinci kural oluşmaz. Kesişmeyen dönemler kabul edilir (`201`). | API |
+| ÇK-07 | Paralel isteklerde aynı tekrarlayan kural ve ay için ikinci otomatik üretim denenir. | `uq_islemler_tekrarlayan_ay` tekilliği ve savepoint (`begin_nested()` + `IntegrityError`) sayesinde çift işlem oluşmaz ve `500` dönmez. | API ve DB |
+| ÇK-08 | Kullanıcı aynı türde ve `casefold()` adla mevcut varsayılan veya özel kategori açmayı dener; yönetici yalnızca tekrarlayan kuralda kullanılan varsayılan kategoriyi silmeye/türünü değiştirmeye çalışır. | Her iki işlemde de `409` döner; yönetim listesinde `tekrarlayanSayisi` doğru gösterilir ve `silinebilir=false` olur. | API ve arayüz |
+
 ## Akışları tamamlanmış sayma
 
 - API senaryoları iki farklı kullanıcı ve gerektiği yerde ortak varsayılan kategoriyle doğrulanır. Hatalı mutasyonların kayıtları değiştirmediği ayrıca sınanır.
