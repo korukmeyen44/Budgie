@@ -6,15 +6,15 @@ Kaynak: WP (IST4017) Dönem Projeleri, 2026–2027 Güz, §5.4–5.7 ve §7.1–
 
 | Katman | Araçlar |
 | --- | --- |
-| Önyüz | React 19, TypeScript, Vite, `react-router` |
+| Önyüz | React 19, TypeScript, Vite, `react-router`, `react-markdown`, `remark-gfm` |
 | Stil | Düz CSS, Flexbox ve Grid |
-| Arka uç | Python 3.12, FastAPI, Pydantic 2 |
-| Kalıcılık | SQLAlchemy 2 (bildirimsel model ve `select()`), SQLite |
+| Arka uç | Python 3.12, FastAPI, Pydantic 2, LangGraph, `langchain-core`, `langchain-google-genai`, `opentelemetry-api` |
+| Kalıcılık | SQLAlchemy 2 (bildirimsel model ve `select()`), SQLite (`budgie.db` + `langgraph-checkpoint-sqlite` ile `budgie_asistan_checkpoint.db`) |
 | Kimlik doğrulama | bcrypt, PyJWT, OAuth2 password akışı, pydantic-settings |
 | Test | pytest, FastAPI `TestClient`, `npx tsc --noEmit` |
 | Çalışma ortamı | Node.js 24 LTS (en az 22), npm, `venv` |
 
-- Tarih biçimlendirme ve grafik gibi işlerde kullanılan ek kütüphaneler raporda gerekçeleriyle belirtilir.
+- Tarih biçimlendirme ve grafik gibi işlerde kullanılan ek kütüphaneler raporda gerekçeleriyle belirtilir. Aşağıdaki **"Çoklu Ajan Asistan Uzantısı ve Ek Kütüphane Gerekçeleri"** bölümünde asistan katmanı için eklenen Python ve JavaScript paketleri sabitlenmiş sürümleriyle açıklanmıştır.
 - Kimlik doğrulama, veri erişimi, durum yönetimi ve yönlendirme için `passlib`, `python-jose`, SQLModel, Redux ve hazır yönetim paneli kütüphaneleri kullanılmaz.
 - PDF kod örneklerindeki `mevcut_kullanici`, `TabanModel`, `useYukle` ve `istekGonder` gibi adlar öneridir. Projeye uygun adlar seçilebilir.
 
@@ -116,3 +116,44 @@ Kayıt ve giriş dışındaki sayfalar kimlik doğrulaması gerektirir. Ortak ye
 | Tutar sıfırdır veya ay `2026-14` gönderilir. | Her iki durumda `422`. |
 | 1.000 TL bütçede 850 TL harcanır, ardından 200 TL daha harcanır. | İlk durumda turuncu ve %85, ikinci durumda kırmızı ve %105 gösterilir. |
 | Ay seçici değiştirilir. | Adres (ör. `?ay=2026-10`) ve tutarlar değişir. İkinci kullanıcı bu tutarları göremez. |
+
+## Çoklu ajan asistan uzantısı ve ek kütüphane gerekçeleri
+
+Budgie, ürün gereksinimlerinde yer alan yapay zekâ destekli kişisel finans asistanı için çekirdek yığına ek olarak aşağıdaki Python ve JavaScript paketlerini kullanır.
+
+### Eklenen Python kütüphaneleri (`sunucu/requirements.txt`)
+
+| Paket ve sabitlenmiş sürüm | Kullanım amacı ve gerekçesi |
+| --- | --- |
+| `langgraph==1.3.5` | Adaptive Supervisor multi-agent grafını (`yonlendirici`, paralel `harcama_analisti`/`butce_planlayici`, `sentezleyici`, `dogrulayici`, `eylem_ajani`) ve yazma eylemleri için yerleşik `interrupt()` / `Command(resume=...)` HITL akışını yönetir. |
+| `langgraph-checkpoint-sqlite==3.2.0` | `SqliteSaver` (`CheckpointYoneticisi`) ile oturum durumunu ve askıdaki HITL onaylarını ana `budgie.db` şemasından izole biçimde `budgie_asistan_checkpoint.db` dosyasında kalıcı saklar. |
+| `langchain-core==1.9.5` | Standart `BaseMessage` mesaj tipleri, `StructuredTool` araç bağlama arayüzü ve `RunnableConfig` soyutlamasıyla graf ve testlerdeki sahte model (`FakeChatModel`) arayüzünü tek biçimde taşır. |
+| `langchain-google-genai==4.6.0` | `GeminiModelSaglayici` içinde `ChatGoogleGenerativeAI` üzerinden hızlı (`gemini-2.5-flash`) ve güçlü (`gemini-2.5-pro`) Google Gemini modellerini tembel (lazy) biçimde başlatır; `GEMINI_API_KEY` yokken sunucu açılışını engellemez. |
+
+### Eklenen JavaScript kütüphaneleri (`istemci/package.json`)
+
+| Paket ve bildirim / kurulu sürüm | Kullanım amacı ve gerekçesi |
+| --- | --- |
+| `react-markdown@^10.1.0` (kurulu `10.1.0`) | Asistan yanıtlarındaki Markdown metinlerini güvenli React öğelerine dönüştürür. Ham HTML render etme (`rehype-raw`) kesinlikle kullanılmaz ve kapalıdır. |
+| `remark-gfm@^4.0.1` (kurulu `4.0.1`) | Dönemsel karşılaştırma, kategori özeti ve projeksiyon yanıtlarındaki GitHub Flavored Markdown (GFM) tablolarını ve listelerini biçimlendirir. |
+
+### Asistan REST uç noktaları (`/asistan/*`)
+
+Tüm `/asistan/*` uç noktaları `mevcut_kullanici` (JWT Bearer) ile korunur, `CamelModel` camelCase şemaları kullanır ve başkasının oturumunda istisnasız `404` döner.
+
+| Metot | Yol | İstek / Yanıt | Hata kodları |
+| --- | --- | --- | --- |
+| `GET` | `/asistan/oturumlar` | Oturum listesi (`id`, `baslik`, `olusturulmaZamani`, `guncellenmeZamani`, `bekleyenOnayVarMi`, `sonMesajOzeti`). | `401` |
+| `POST` | `/asistan/oturumlar` | İsteğe bağlı `{ baslik? }` ile yeni oturum açar (`201`). | `401`, `422` |
+| `GET` | `/asistan/oturumlar/{oturum_id}` | Oturum bilgisi ve kronolojik `mesajlar` (`izOzeti`, `eylemTaslagi`, `eylemDurumu` dâhil). | `401`, `404` |
+| `DELETE` | `/asistan/oturumlar/{oturum_id}` | Oturumu, mesajlarını ve checkpointer `thread_id` kayıtlarını siler (`204`). | `401`, `404` |
+| `POST` | `/asistan/oturumlar/{oturum_id}/mesajlar` | `{ mesaj }` (`1..2000` karakter) alıp `text/event-stream` (buffered SSE: `durum`, `arac`, `metin`, `eylem_onayi`, `tamamlandi`, `hata`) döndürür. | `401`, `404`, `409`, `422`, `429` (`Retry-After`), `503` (`GEMINI_API_KEY` yoksa) |
+| `POST` | `/asistan/oturumlar/{oturum_id}/eylem-karari` | `{ karar: "onayla" \| "reddet" }` ile bekleyen HITL taslağını yürütür veya iptal eder; güncellenen taslağı ve sonuç mesajını döndürür (`200`). | `401`, `404`, `409`, `422`, `429` (`Retry-After`) |
+
+### Asistan React rotası ve ek veritabanı tabloları
+
+| Bileşen / Tablo | Konum / Amaç |
+| --- | --- |
+| `/asistan` (`AsistanSayfasi`) | `istemci/src/App.tsx` içinde korumalı tam sayfa rota; sol sütunda oturum listesi, sağda güvenli Markdown sohbet akışı, canlı SSE durum şeridi, HITL onay kartları (`EylemOnayKarti`) ve açılır `AnalizIziPaneli`. |
+| `asistan_oturumlari` | `budgie.db` içinde kullanıcıya ait sohbet oturumları (`id` UUID = LangGraph `thread_id`, `ON DELETE CASCADE`). |
+| `asistan_mesajlari` | `budgie.db` içinde kullanıcı/asistan mesajları, `iz_ozeti_json`, `eylem_taslagi_json` ve `eylem_durumu` (`CHECK` + `ON DELETE CASCADE`). |

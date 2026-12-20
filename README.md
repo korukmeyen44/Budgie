@@ -8,7 +8,7 @@ Budgie, kullanıcıların hesaplarını, gelir ve giderlerini ve aylık bütçel
 | --- | --- |
 | `sunucu/` | FastAPI uygulaması, SQLite bağlantısı ve Python bağımlılıkları |
 | `istemci/` | React, TypeScript, React Router ve Vite |
-| `docs/` | [Ürün gereksinimleri](docs/urun-gereksinimleri.md), [akışlar ve kabul ölçütleri](docs/akislar-ve-kabul-olcutleri.md), [modül mimarisi](docs/budgie-modul-mimarisi.md) ve [ER diyagramı](docs/er-diyagrami.md) |
+| `docs/` | [Ürün gereksinimleri](docs/urun-gereksinimleri.md), [akışlar ve kabul ölçütleri](docs/akislar-ve-kabul-olcutleri.md), [modül mimarisi](docs/budgie-modul-mimarisi.md), [ER diyagramı](docs/er-diyagrami.md), [tehdit modeli](docs/tehdit-modeli.md) ve [teknik gereksinimler](docs/teknik-gereksinimler.md) |
 
 ## Yerel kurulum
 
@@ -39,6 +39,17 @@ Test ve geliştirme bağımlılıklarını da kurmak için `.\.venv\Scripts\pyth
 Set-Location sunucu
 .\.venv\Scripts\python.exe -m pytest -v
 ```
+
+Varsayılan `pytest` çalıştırması (`sunucu/pytest.ini` içindeki `addopts = -m "not canli_llm"` ayarı sayesinde) gerçek `GEMINI_API_KEY` olmadan `test_asistan_*` birim, API ve deterministik AI eval testlerini çalıştırır; canlı LLM duman testlerini atlar.
+
+- Sadece asistan birim, API ve eval testlerini çalıştırmak için:
+  ```powershell
+  .\.venv\Scripts\python.exe -m pytest tests/test_asistan_*.py -v
+  ```
+- Gerçek Gemini API anahtarı tanımlıyken opsiyonel canlı duman testlerini çalıştırmak için:
+  ```powershell
+  .\.venv\Scripts\python.exe -m pytest -m canli_llm -v
+  ```
 
 ### İstemci
 
@@ -72,7 +83,7 @@ npm run build
 
 ### E2 — Docker Compose ve GitHub Actions CI
 
-- **Konteyner dağıtımı:** Kök dizindeki `docker-compose.yml` dosyası `sunucu` (`8000`) ve Nginx ters vekilli `istemci` (`8080`, `/api/` → `sunucu:8000`) servislerini `budgie_veri` kalıcı birimiyle başlatır:
+- **Konteyner dağıtımı:** Kök dizindeki `docker-compose.yml` dosyası `sunucu` (`8000`) ve Nginx ters vekilli `istemci` (`8080`, `/api/` → `sunucu:8000`, `/api/asistan/` için `proxy_buffering off` SSE desteği) servislerini `budgie_veri` kalıcı birimiyle (`budgie.db` ve `budgie_asistan_checkpoint.db`) başlatır:
   ```powershell
   docker compose up --build
   ```
@@ -98,3 +109,17 @@ npm run build
 - `/tekrarlayan-islemler` uç noktaları (`GET`, `POST`, `PUT /{id}`, `DELETE /{id}`, `POST /uret`) kira/abonelik gibi aylık kuralları yönetir.
 - `GET /islemler`, `GET /raporlar/aylik` ve `GET /hesaplar` çağrılarında vadesi gelmiş etkin kurallar eksik aylar için `uq_islemler_tekrarlayan_ay` tekilliği ve savepoint korumasıyla çift kayıt oluşturmadan kendiliğinden üretilir; kesişen dönemli mükerrer kurallar `409` ile engellenir; arayüzde **Tekrarlayan** sayfasından yönetilir.
 - Doğrulama: `sunucu/` altında `pytest tests/test_tekrarlayan.py` komutunu çalıştırın.
+
+## Çoklu Ajan Finansal Asistan (`/asistan`)
+
+- **Adaptive Supervisor Multi-Agent mimarisi:** `sunucu/app/asistan/` altında LangGraph (`langgraph`), ayrı SQLite checkpoint (`langgraph-checkpoint-sqlite` → `budgie_asistan_checkpoint.db`) ve Google Gemini (`langchain-google-genai`) ile çalışan yönlendirici, hızlı analist, paralel harcama/bütçe uzmanları, sentezleyici, hibrit doğrulayıcı ve insan onaylı (HITL) yazma akışı bulunur.
+- **Güvenli araç ve onay akışı:** `FinansalAracServisi` (`sunucu/app/asistan/araclar.py`) `langchain*`/`langgraph*` bağımlılığı olmadan tüm hesaplamaları tam sayı `*_kurus` ve `Islem.eslendi=False` üzerinden yapar; işlem, bütçe ve tekrarlayan kural ekleme taslakları ancak kullanıcı arayüzde **[Onayla]** dedikten sonra LLM'siz deterministik olarak kaydedilir.
+- **Arayüz (`/asistan`):** Sol sütunda oturum listesi, sağda `react-markdown` + `remark-gfm` (ham HTML render kapalı) sohbet akışı, canlı SSE durum şeridi, HITL onay kartları ve açılır **Analiz İzi** paneli yer alır.
+- **Ortam değişkenleri (`sunucu/.env` / `docker-compose.yml`):**
+  - `LLM_SAGLAYICI` (varsayılan: `gemini`)
+  - `GEMINI_API_KEY` (varsayılan: `""` — boşken sunucu normal açılır ve mevcut Budgie uç noktaları çalışır; yalnızca asistan mesaj gönderiminde `503` döner)
+  - `GEMINI_HIZLI_MODEL` (varsayılan: `gemini-2.5-flash`)
+  - `GEMINI_GUCLU_MODEL` (varsayılan: `gemini-2.5-pro`)
+  - `ASISTAN_CHECKPOINT_DB_YOLU` (varsayılan: `./budgie_asistan_checkpoint.db`; Docker'da `/app/veri/budgie_asistan_checkpoint.db`)
+  - `ASISTAN_HIZ_SINIRI` (`15`), `ASISTAN_HIZ_PENCERE_SANIYE` (`60`), `ASISTAN_ZAMAN_ASIMI_SANIYE` (`60`)
+- **Doğrulama:** `sunucu/` altında `.\.venv\Scripts\python.exe -m pytest tests/test_asistan_*.py -v` (API anahtarsız birim/API/eval testleri) veya anahtar tanımlıyken `.\.venv\Scripts\python.exe -m pytest -m canli_llm -v`.

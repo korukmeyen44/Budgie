@@ -1,6 +1,6 @@
 # Budgie veri modeli
 
-Budgie, SQLite üzerinde beş çekirdek tablo kullanacak. Banka dökümü özelliği geliştirildiğinde `ice_aktarmalar` tablosu ve işlemlerin aktarım bağlantısı eklenecek. Bu belge veritabanı tasarımını tanımlar. Tablolar sonraki geliştirme adımında SQLAlchemy modellerine ve şema değişikliklerine dönüştürülecek.
+Budgie, ana uygulama veritabanı (`budgie.db`) üzerinde beş çekirdek tablo ile başlar; banka dökümü aktarımı için `ice_aktarmalar`, yapay zekâ asistan sohbet geçmişi ve HITL taslakları için `asistan_oturumlari` ve `asistan_mesajlari` tablolarını barındırır. LangGraph graf checkpoint durumları ise ayrı bir SQLite dosyasında (`budgie_asistan_checkpoint.db`) tutulur. Bu belge veritabanı tasarımını ve SQLAlchemy modellerine karşılık gelen kısıtları tanımlar.
 
 ## Çekirdek ER diyagramı
 
@@ -118,4 +118,41 @@ erDiagram
 - `dosya_sha256` aynı banka hesabı profilinde aynı dosyanın yeniden yüklenmesini `409` ile engeller. `satir_parmak_izi` ise farklı dosyalardaki yinelenen satırları önizlemede **Mükerrer (atlanacak)** olarak işaretler.
 - Tekrarlayan kurallarla çakışma denetimi, mükerrer olmayan her satırı aynı yöndeki (`gelir`/`gider`) tekrarlayan kurallarla **birebir tutar** (açıklama boş olsa bile) veya **açıklama/kategori anahtar kelime örtüşmesi** üzerinden karşılaştırır. Aday varsa kullanıcı onayı olmadan aktarım `409` ile durdurulur; kullanıcının seçtiği satırlar `eslendi=1` olarak kaydedilir ve bakiye/rapor hesaplamalarına katılmaz.
 
-Operasyon logları ayrı tutulur. Karar destek ajanı geliştirildiğinde, oturumdaki kullanıcıya göre süzülen raporlama sorgularına salt okunur erişir.
+## Asistan oturumları, mesajları ve checkpoint depolaması
+
+```mermaid
+erDiagram
+    direction TB
+    KULLANICILAR ||..o{ ASISTAN_OTURUMLARI : "açar"
+    ASISTAN_OTURUMLARI ||..o{ ASISTAN_MESAJLARI : "içerir"
+    KULLANICILAR ||..o{ ASISTAN_MESAJLARI : "sahip olur"
+
+    ASISTAN_OTURUMLARI {
+        string id PK "UUID (36), LangGraph thread_id"
+        integer kullanici_id FK "ON DELETE CASCADE"
+        string baslik "Varsayılan: Yeni Sohbet (max 160)"
+        datetime olusturulma_zamani "UTC"
+        datetime guncellenme_zamani "UTC"
+    }
+    ASISTAN_MESAJLARI {
+        integer id PK
+        string oturum_id FK "ON DELETE CASCADE"
+        integer kullanici_id FK "ON DELETE CASCADE"
+        string rol "kullanici veya asistan"
+        text icerik
+        text iz_ozeti_json "nullable"
+        text eylem_taslagi_json "nullable"
+        string eylem_durumu "yok, onay_bekliyor, onaylandi, reddedildi, hata"
+        datetime olusturulma_zamani "UTC"
+    }
+```
+
+| Konu | Uygulanan kural |
+| --- | --- |
+| Cascade ve sahiplik | `asistan_oturumlari.kullanici_id` (`kullanicilar.id`), `asistan_mesajlari.oturum_id` (`asistan_oturumlari.id`) ve `asistan_mesajlari.kullanici_id` (`kullanicilar.id`) yabancı anahtarları `ON DELETE CASCADE` ile tanımlıdır. Kullanıcıya ait tüm sorgular `kullanici_id` ile süzülür. |
+| `CHECK` kısıtları | `ck_asistan_mesajlari_rol`: `rol IN ('kullanici', 'asistan')`. `ck_asistan_mesajlari_eylem_durumu`: `eylem_durumu IN ('yok', 'onay_bekliyor', 'onaylandi', 'reddedildi', 'hata')`. |
+| İndeksler | Oturum listesi sıralaması için `ix_asistan_oturumlari_kullanici_guncellenme (kullanici_id, guncellenme_zamani)`; mesaj geçmişi için `ix_asistan_mesajlari_oturum_id (oturum_id, id)` ve `ix_asistan_mesajlari_kullanici_id (kullanici_id)` tanımlıdır. |
+| Ayrı checkpoint dosyası (`budgie_asistan_checkpoint.db`) | LangGraph `SqliteSaver` (`CheckpointYoneticisi`) iç `checkpoints` ve `writes` tablolarını ana `budgie.db` dosyası yerine `ASISTAN_CHECKPOINT_DB_YOLU` (varsayılan `sunucu/budgie_asistan_checkpoint.db`; Docker Compose'da `/app/veri/budgie_asistan_checkpoint.db`) üzerinde tutar. Böylece LangGraph iç şeması çekirdek finansal tablolardan ayrılır ve eşzamanlı SQLite yazma kilidi çakışmaları azaltılır. |
+| Checkpoint temizliği | `DELETE /asistan/oturumlar/{oturum_id}` ve `DELETE /auth/ben` çağrılarında ilgili `thread_id` (`asistan_oturumlari.id`) kayıtları `CheckpointYoneticisi` üzerinden de silinir. |
+
+Operasyon logları ayrı tutulur. Çoklu ajan asistanı finansal verilere `FinansalAracServisi` üzerinden (`kullanici_id` sunucu tarafından enjekte edilerek ve `Islem.eslendi=False` koşuluna uyarak) erişir; veritabanına yazma yalnızca kullanıcının HITL onayından sonra gerçekleşir.
