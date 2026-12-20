@@ -100,6 +100,8 @@ export function AsistanSayfasi() {
   const mesajListesiRef = useRef<HTMLDivElement | null>(null)
   const mesajKutusuRef = useRef<HTMLTextAreaElement | null>(null)
   const otomatikDetayAtlaIdRef = useRef<string | null>(null)
+  const seciliOturumIdRef = useRef<string | null>(null)
+  const secimNesliRef = useRef(0)
   const geciciIdRef = useRef(-1)
 
   const listeAnahtari = belirtec ? `${belirtec}:${listeYenileSayaci}` : ''
@@ -135,6 +137,10 @@ export function AsistanSayfasi() {
       // Arka plan yenileme hatası mevcut sohbet akışını kesmez.
     }
   }, [belirtec])
+
+  useEffect(() => {
+    seciliOturumIdRef.current = seciliOturumId
+  }, [seciliOturumId])
 
   useEffect(() => {
     return () => {
@@ -242,6 +248,8 @@ export function AsistanSayfasi() {
       return
     }
     aktifAkisiIptalEt()
+    secimNesliRef.current += 1
+    seciliOturumIdRef.current = oturumId
     setSohbetHatasi(null)
     setDetayHatasi(null)
     setMesajlar([])
@@ -262,6 +270,8 @@ export function AsistanSayfasi() {
 
     try {
       const yeni = await oturumOlustur(belirtec)
+      secimNesliRef.current += 1
+      seciliOturumIdRef.current = yeni.id
       otomatikDetayAtlaIdRef.current = yeni.id
       setOturumlar((onceki) => [yeni, ...onceki])
       setSeciliOturumId(yeni.id)
@@ -297,9 +307,12 @@ export function AsistanSayfasi() {
       setOturumlar(kalanlar)
       setSilmeOnayiId(null)
       if (seciliOturumId === oturumId) {
+        const sonrakiId = kalanlar[0]?.id ?? null
+        secimNesliRef.current += 1
+        seciliOturumIdRef.current = sonrakiId
         setMesajlar([])
         setDetayHatasi(null)
-        setSeciliOturumId(kalanlar[0]?.id ?? null)
+        setSeciliOturumId(sonrakiId)
       }
     } catch (yakalanan) {
       setListeHatasi(
@@ -333,16 +346,32 @@ export function AsistanSayfasi() {
     setCanliArac(null)
     setCanliMetin('')
 
+    const controller = new AbortController()
+    abortRef.current = controller
+    const baslangicNesli = secimNesliRef.current
+
     let hedefOturumId = seciliOturumId
     if (!hedefOturumId) {
       try {
         const yeni = await oturumOlustur(belirtec)
-        hedefOturumId = yeni.id
-        otomatikDetayAtlaIdRef.current = yeni.id
         setOturumlar((onceki) => [yeni, ...onceki])
+        if (
+          controller.signal.aborted ||
+          abortRef.current !== controller ||
+          secimNesliRef.current !== baslangicNesli
+        ) {
+          return
+        }
+        hedefOturumId = yeni.id
+        seciliOturumIdRef.current = yeni.id
+        otomatikDetayAtlaIdRef.current = yeni.id
         setSeciliOturumId(yeni.id)
         setDetayYuklendiAnahtari(`${belirtec}:${yeni.id}:${detayYenileSayaci}`)
       } catch (yakalanan) {
+        if (controller.signal.aborted || abortRef.current !== controller) {
+          return
+        }
+        abortRef.current = null
         setGirdiMetni(metin)
         setGonderiliyor(false)
         setCanliDurum(null)
@@ -370,13 +399,11 @@ export function AsistanSayfasi() {
     }
     setMesajlar((onceki) => [...onceki, kullaniciMesaji])
 
-    const controller = new AbortController()
-    abortRef.current = controller
-
     let gelenTaslak: EylemTaslagi | null = null
     let birikenMetin = ''
     let tamamlandiGeldi = false
     let akisHatasiGeldi = false
+    let akisBasladi = false
 
     try {
       await mesajGonderSSE(
@@ -384,7 +411,7 @@ export function AsistanSayfasi() {
         hedefOturumId,
         metin,
         (olay) => {
-          if (controller.signal.aborted) {
+          if (controller.signal.aborted || abortRef.current !== controller) {
             return
           }
 
@@ -445,21 +472,39 @@ export function AsistanSayfasi() {
           }
         },
         controller.signal,
+        () => {
+          akisBasladi = true
+        },
       )
 
-      if (!controller.signal.aborted && !tamamlandiGeldi && !akisHatasiGeldi) {
-        setDetayYenileSayaci((s) => s + 1)
+      if (controller.signal.aborted || abortRef.current !== controller) {
+        return
       }
-      if (!controller.signal.aborted && akisHatasiGeldi) {
+
+      if (!tamamlandiGeldi && !akisHatasiGeldi) {
+        setSohbetHatasi({
+          durum: null,
+          mesaj:
+            'Yanıt akışı beklenmedik şekilde kesildi. Sohbet geçmişi yenileniyor.',
+        })
+        setDetayYenileSayaci((s) => s + 1)
+        void listeyiSessizceYenile()
+      } else if (akisHatasiGeldi) {
         void listeyiSessizceYenile()
       }
     } catch (yakalanan) {
-      if (yakalanan instanceof DOMException && yakalanan.name === 'AbortError') {
+      if (
+        controller.signal.aborted ||
+        abortRef.current !== controller ||
+        (yakalanan instanceof DOMException && yakalanan.name === 'AbortError')
+      ) {
         return
       }
-      // SSE başlamadan önce HTTP hatası alındıysa mesaj sunucuya kaydedilmemiştir.
-      setMesajlar((onceki) => onceki.filter((m) => m.id !== geciciId))
-      setGirdiMetni(metin)
+      // Yalnızca akış başlamadan önce hata alındıysa mesaj sunucuya kaydedilmemiştir.
+      if (!akisBasladi) {
+        setMesajlar((onceki) => onceki.filter((m) => m.id !== geciciId))
+        setGirdiMetni(metin)
+      }
       setSohbetHatasi({
         durum: yakalanan instanceof ApiHatasi ? yakalanan.durum : null,
         mesaj:
@@ -479,38 +524,45 @@ export function AsistanSayfasi() {
   }
 
   async function eylemKarariniIsle(mesajId: number, karar: 'onayla' | 'reddet') {
-    if (!belirtec || !seciliOturumId || kararGonderiliyorId !== null) {
+    const hedefOturumId = seciliOturumId
+    if (!belirtec || !hedefOturumId || kararGonderiliyorId !== null) {
       return
     }
     setKararGonderiliyorId(mesajId)
     setSohbetHatasi(null)
 
     try {
-      const yanit = await eylemKarariGonder(belirtec, seciliOturumId, karar)
-      setMesajlar((onceki) => {
-        const guncellenen = onceki.map((m) =>
-          m.id === yanit.guncellenenTaslakMesaji.id
-            ? yanit.guncellenenTaslakMesaji
-            : m,
-        )
-        return [...guncellenen, yanit.sonucMesaji]
-      })
+      const yanit = await eylemKarariGonder(belirtec, hedefOturumId, karar)
+      if (seciliOturumIdRef.current === hedefOturumId) {
+        setMesajlar((onceki) => {
+          const guncellenen = onceki.map((m) =>
+            m.id === yanit.guncellenenTaslakMesaji.id
+              ? yanit.guncellenenTaslakMesaji
+              : m,
+          )
+          return [...guncellenen, yanit.sonucMesaji]
+        })
+      }
       void listeyiSessizceYenile()
     } catch (yakalanan) {
       const durum = yakalanan instanceof ApiHatasi ? yakalanan.durum : null
-      setSohbetHatasi({
-        durum,
-        mesaj:
-          yakalanan instanceof ApiHatasi
-            ? yakalanan.ayrinti
-            : 'Eylem kararı gönderilirken beklenmeyen bir hata oluştu.',
-      })
+      if (seciliOturumIdRef.current === hedefOturumId) {
+        setSohbetHatasi({
+          durum,
+          mesaj:
+            yakalanan instanceof ApiHatasi
+              ? yakalanan.ayrinti
+              : 'Eylem kararı gönderilirken beklenmeyen bir hata oluştu.',
+        })
+        if (durum === 409) {
+          setDetayYenileSayaci((s) => s + 1)
+        }
+      }
       if (durum === 409) {
-        setDetayYenileSayaci((s) => s + 1)
         void listeyiSessizceYenile()
       }
     } finally {
-      setKararGonderiliyorId(null)
+      setKararGonderiliyorId((onceki) => (onceki === mesajId ? null : onceki))
     }
   }
 

@@ -134,6 +134,7 @@ export async function mesajGonderSSE(
   mesaj: string,
   onOlay: (olay: SseOlayi) => void,
   signal?: AbortSignal,
+  onAkisBasladi?: () => void,
 ): Promise<void> {
   let yanit: Response
   try {
@@ -184,6 +185,8 @@ export async function mesajGonderSSE(
     throw new ApiHatasi(yanit.status, ayrinti)
   }
 
+  onAkisBasladi?.()
+
   if (!yanit.body) {
     throw new ApiHatasi(0, 'Asistan yanıt akışı başlatılamadı.')
   }
@@ -196,11 +199,14 @@ export async function mesajGonderSSE(
     while (true) {
       const { value, done } = await okuyucu.read()
       if (done) {
-        tampon += cozu.decode()
+        tampon = (tampon + cozu.decode()).replace(/\r\n/g, '\n')
         break
       }
 
-      tampon += cozu.decode(value, { stream: true }).replace(/\r\n/g, '\n')
+      tampon = (tampon + cozu.decode(value, { stream: true })).replace(
+        /\r\n/g,
+        '\n',
+      )
 
       let sinir = tampon.indexOf('\n\n')
       while (sinir !== -1) {
