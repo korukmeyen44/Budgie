@@ -8,6 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from .asistan.yonlendirici import checkpoint_yoneticisini_kapat
+from .asistan.yonlendirici import router as asistan_router
 from .ayarlar import ayarlar
 from .butceler import router as butceler_router
 from .hesaplar import router as hesaplar_router
@@ -25,7 +27,10 @@ from .yonetim import router as yonetim_router
 async def yasam_dongusu(_uygulama: FastAPI):
     # Sunucu her açıldığında eksik tablolar varsa oluşturur; mevcut kalıcı veriye dokunmaz.
     veritabanini_olustur()
-    yield
+    try:
+        yield
+    finally:
+        checkpoint_yoneticisini_kapat()
 
 
 app = FastAPI(title="Budgie", lifespan=yasam_dongusu)
@@ -72,6 +77,7 @@ app.include_router(butceler_router)
 app.include_router(raporlar_router)
 app.include_router(tekrarlayan_router)
 app.include_router(yonetim_router)
+app.include_router(asistan_router)
 
 
 class SaglikYaniti(BaseModel):

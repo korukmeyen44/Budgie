@@ -7,6 +7,8 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from .asistan.depolama import CheckpointYoneticisi
+from .asistan.yonlendirici import checkpoint_yoneticisi_getir
 from .ayarlar import ayarlar
 from .guvenlik import (
     erisim_belirteci_olustur,
@@ -17,6 +19,8 @@ from .guvenlik import (
     sifre_ozetle,
 )
 from .modeller import (
+    AsistanMesaji,
+    AsistanOturumu,
     Butce,
     Hesap,
     IceAktarma,
@@ -144,6 +148,7 @@ def mevcut_kullanici_bilgisi(
 def hesabimi_sil(
     kullanici: Annotated[Kullanici, Depends(mevcut_kullanici)],
     oturum: Annotated[Session, Depends(veritabani_oturumu)],
+    checkpoint_yoneticisi: Annotated[CheckpointYoneticisi, Depends(checkpoint_yoneticisi_getir)],
 ) -> Response:
     """Oturumdaki kullanıcıyı ve kullanıcıya ait tüm finansal verileri kalıcı olarak siler."""
     if kullanici.rol == "yonetici":
@@ -159,9 +164,32 @@ def hesabimi_sil(
                 detail="Sistemdeki son yönetici hesabı silinemez.",
             )
 
+    thread_ids = list(
+        oturum.scalars(
+            select(AsistanOturumu.id).where(AsistanOturumu.kullanici_id == kullanici.id)
+        ).all()
+    )
+    # Önce ayrı checkpoint SQLite dosyası temizlenir; hata olursa budgie.db değişmeden 500 döner.
+    try:
+        checkpoint_yoneticisi.threadleri_sil(thread_ids)
+    except Exception as hata:
+        raise HTTPException(
+            status_code=500,
+            detail="Sohbet geçmişi temizlenemediği için hesap silme tamamlanamadı.",
+        ) from hata
+
     # SQLite üzerinde ON DELETE RESTRICT kurallarına takılmamak için tüm alt veriler
     # bağımlılık sırasıyla tek transaction içinde silinir; ortak varsayılan kategorilere dokunulmaz.
-    for tablo in (Islem, Butce, TekrarlayanIslem, IceAktarma, Hesap, Kategori):
+    for tablo in (
+        AsistanMesaji,
+        AsistanOturumu,
+        Islem,
+        Butce,
+        TekrarlayanIslem,
+        IceAktarma,
+        Hesap,
+        Kategori,
+    ):
         oturum.execute(delete(tablo).where(tablo.kullanici_id == kullanici.id))
 
     oturum.execute(delete(Kullanici).where(Kullanici.id == kullanici.id))

@@ -149,6 +149,7 @@ class HizSinirlayici:
 
 
 giris_hiz_sinirlayici = HizSinirlayici()
+asistan_hiz_sinirlayici = HizSinirlayici()
 
 
 def istemci_ip_al(istek: Request) -> str:
