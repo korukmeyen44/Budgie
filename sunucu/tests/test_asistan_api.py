@@ -922,3 +922,103 @@ def test_mesaj_gonder_eszamanli_409_ve_akis_sonrasi_kilit_acilir(
     ) as takip:
         assert takip.status_code == 200
         _ = takip.read()
+
+
+def test_hesap_silme_aktif_oturum_kilidi_varken_409_ve_kilit_sizdirmaz(
+    api_istemcisi: TestClient,
+    api_oturumu: Session,
+    izole_checkpoint: CheckpointYoneticisi,
+) -> None:
+    """Aktif SSE akışı varken DELETE /auth/ben 409 döner; veri ve checkpoint korunur, diğer kilitler sızmaz."""
+    kullanici_id, baslik = _kullanici_olustur_ve_giris(api_istemcisi, "silme_kilit_test")
+
+    def _basit_fabrika(*, messages: list[BaseMessage], araclar: list[Any], yapisal_sema: Any):
+        if yapisal_sema is not None and yapisal_sema.__name__ == "RotaKarari":
+            return RotaKarari(rota="hizli_sorgu", gerekce="hesap silme kilit testi")
+        return AIMessage(content="Yanıt tamamlandı.")
+
+    gercek_graf = AsistanGrafi(
+        checkpointer=izole_checkpoint,
+        model_saglayici=EsnekModelSaglayici(_basit_fabrika),
+        zaman_asimi_saniye=ayarlar.asistan_zaman_asimi_saniye,
+    )
+    app.dependency_overrides[asistan_grafi_getir] = lambda: gercek_graf
+
+    oturum_a = api_istemcisi.post("/asistan/oturumlar", json={}, headers=baslik).json()["id"]
+    oturum_b = api_istemcisi.post("/asistan/oturumlar", json={}, headers=baslik).json()["id"]
+    diger_oturum, kilitli_oturum = sorted([oturum_a, oturum_b])
+
+    with api_istemcisi.stream(
+        "POST",
+        f"/asistan/oturumlar/{kilitli_oturum}/mesajlar",
+        json={"mesaj": "Önceki mesaj"},
+        headers=baslik,
+    ) as ilk_tur:
+        assert ilk_tur.status_code == 200
+        _ = ilk_tur.read()
+
+    girildi = threading.Event()
+    devam = threading.Event()
+    orijinal_calistir = gercek_graf.calistir
+    akis_sonuc: dict[str, int] = {}
+
+    def _bekleyen_calistir(*args: Any, **kwargs: Any):
+        girildi.set()
+        assert devam.wait(timeout=5.0), "SSE bariyeri zaman aşımına uğradı."
+        yield from orijinal_calistir(*args, **kwargs)
+
+    gercek_graf.calistir = _bekleyen_calistir  # type: ignore[method-assign]
+
+    def _sse_istegi() -> None:
+        with api_istemcisi.stream(
+            "POST",
+            f"/asistan/oturumlar/{kilitli_oturum}/mesajlar",
+            json={"mesaj": "Devam eden mesaj"},
+            headers=baslik,
+        ) as resp:
+            akis_sonuc["status"] = resp.status_code
+            _ = resp.read()
+
+    t1 = threading.Thread(target=_sse_istegi)
+    t1.start()
+    try:
+        assert girildi.wait(timeout=5.0), "SSE isteği calistir içine girmedi."
+        silme_mesgul = api_istemcisi.delete("/auth/ben", headers=baslik)
+        # İlk oturumun kilidi geri alınmış olmalı; silme girişimi onu sızdırmamalı.
+        diger_oturum_silme = api_istemcisi.delete(
+            f"/asistan/oturumlar/{diger_oturum}",
+            headers=baslik,
+        )
+    finally:
+        devam.set()
+        t1.join(timeout=5.0)
+
+    assert not t1.is_alive()
+    assert akis_sonuc["status"] == 200
+    assert silme_mesgul.status_code == 409
+    assert diger_oturum_silme.status_code == 204
+    assert api_istemcisi.get("/auth/ben", headers=baslik).status_code == 200
+
+    api_oturumu.expire_all()
+    assert api_oturumu.get(AsistanOturumu, kilitli_oturum) is not None
+    assert (
+        izole_checkpoint.saver.get_tuple({"configurable": {"thread_id": kilitli_oturum}})
+        is not None
+    )
+
+    # Akış tamamlandıktan sonra hesap silme başarılı olmalı ve tüm veriyi temizlemeli.
+    gercek_graf.calistir = orijinal_calistir  # type: ignore[method-assign]
+    silme_basarili = api_istemcisi.delete("/auth/ben", headers=baslik)
+    assert silme_basarili.status_code == 204
+    api_oturumu.expire_all()
+    assert (
+        api_oturumu.scalar(
+            select(func.count())
+            .select_from(AsistanOturumu)
+            .where(AsistanOturumu.kullanici_id == kullanici_id)
+        )
+        == 0
+    )
+    assert (
+        izole_checkpoint.saver.get_tuple({"configurable": {"thread_id": kilitli_oturum}}) is None
+    )

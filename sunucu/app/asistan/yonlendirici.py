@@ -56,34 +56,63 @@ class _OturumKilitYoneticisi:
         self._ana_kilit = threading.Lock()
         self._kilitler: dict[str, tuple[threading.Lock, int]] = {}
 
+    def _edin_kilitsiz(self, oturum_id: str) -> bool:
+        kayit = self._kilitler.get(oturum_id)
+        if kayit is None:
+            kilit = threading.Lock()
+            sayac = 0
+        else:
+            kilit, sayac = kayit
+        if not kilit.acquire(blocking=False):
+            return False
+        self._kilitler[oturum_id] = (kilit, sayac + 1)
+        return True
+
+    def _birak_kilitsiz(self, oturum_id: str) -> None:
+        kayit = self._kilitler.get(oturum_id)
+        if kayit is None:
+            return
+        kilit, sayac = kayit
+        if kilit.locked():
+            kilit.release()
+        kalan = sayac - 1
+        if kalan <= 0:
+            self._kilitler.pop(oturum_id, None)
+        else:
+            self._kilitler[oturum_id] = (kilit, kalan)
+
     def edin(self, oturum_id: str) -> bool:
         """Oturum kilidini bloklamadan almayı dener; başarılıysa True döner."""
         with self._ana_kilit:
-            kayit = self._kilitler.get(oturum_id)
-            if kayit is None:
-                kilit = threading.Lock()
-                sayac = 0
-            else:
-                kilit, sayac = kayit
-            if not kilit.acquire(blocking=False):
-                return False
-            self._kilitler[oturum_id] = (kilit, sayac + 1)
-            return True
+            return self._edin_kilitsiz(oturum_id)
 
     def birak(self, oturum_id: str) -> None:
         """Alınan oturum kilidini bırakır ve aktif kullanım kalmadıysa tablodan siler."""
         with self._ana_kilit:
-            kayit = self._kilitler.get(oturum_id)
-            if kayit is None:
-                return
-            kilit, sayac = kayit
-            if kilit.locked():
-                kilit.release()
-            kalan = sayac - 1
-            if kalan <= 0:
-                self._kilitler.pop(oturum_id, None)
-            else:
-                self._kilitler[oturum_id] = (kilit, kalan)
+            self._birak_kilitsiz(oturum_id)
+
+    def edin_hepsi(self, oturum_idleri: list[str]) -> tuple[bool, list[str]]:
+        """Verilen oturum kilitlerini ölü kilitlenme olmadan sıralı ve atomik biçimde edinir."""
+        sirali_idleri = sorted(set(oturum_idleri))
+        if not sirali_idleri:
+            return True, []
+        with self._ana_kilit:
+            edinilenler: list[str] = []
+            for oturum_id in sirali_idleri:
+                if not self._edin_kilitsiz(oturum_id):
+                    for alinan_id in reversed(edinilenler):
+                        self._birak_kilitsiz(alinan_id)
+                    return False, []
+                edinilenler.append(oturum_id)
+            return True, edinilenler
+
+    def birak_hepsi(self, oturum_idleri: list[str]) -> None:
+        """Edinilmiş tüm oturum kilitlerini ters sırada serbest bırakır."""
+        if not oturum_idleri:
+            return
+        with self._ana_kilit:
+            for oturum_id in reversed(oturum_idleri):
+                self._birak_kilitsiz(oturum_id)
 
 
 _checkpoint_kilidi = threading.Lock()
@@ -91,6 +120,16 @@ _oturum_kilitleri = _OturumKilitYoneticisi()
 _checkpoint_yoneticisi: CheckpointYoneticisi | None = None
 _asistan_grafi: AsistanGrafi | None = None
 _graf_checkpointer_ref: CheckpointYoneticisi | None = None
+
+
+def oturum_kilitleri_edin_hepsi(oturum_idleri: list[str]) -> tuple[bool, list[str]]:
+    """Birden fazla oturum kilidini atomik ve bloklamadan edinir."""
+    return _oturum_kilitleri.edin_hepsi(oturum_idleri)
+
+
+def oturum_kilitleri_birak_hepsi(oturum_idleri: list[str]) -> None:
+    """Daha önce edinilmiş oturum kilitlerini serbest bırakır."""
+    _oturum_kilitleri.birak_hepsi(oturum_idleri)
 
 
 def checkpoint_yoneticisi_getir() -> CheckpointYoneticisi:
@@ -492,6 +531,9 @@ def mesaj_gonder(
                         kayit_zamani = _simdi_utc()
 
                         with oturum_fabrikasi() as db:
+                            aktif_oturum = db.get(AsistanOturumu, oturum_id)
+                            if aktif_oturum is None:
+                                return
                             asistan_mesaji = AsistanMesaji(
                                 oturum_id=oturum_id,
                                 kullanici_id=kullanici_id,
@@ -511,9 +553,7 @@ def mesaj_gonder(
                                 olusturulma_zamani=kayit_zamani,
                             )
                             db.add(asistan_mesaji)
-                            aktif_oturum = db.get(AsistanOturumu, oturum_id)
-                            if aktif_oturum is not None:
-                                aktif_oturum.guncellenme_zamani = kayit_zamani
+                            aktif_oturum.guncellenme_zamani = kayit_zamani
                             db.commit()
                             db.refresh(asistan_mesaji)
                             mesaj_id = asistan_mesaji.id

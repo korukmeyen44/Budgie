@@ -1224,10 +1224,31 @@ class AsistanGrafi:
 
             hazir_taslak = taslak_kutusu[-1] if taslak_kutusu else None
             if hazir_taslak is not None:
-                ozet_metni = metin or str(hazir_taslak.get("ozet", "Onayınız bekleniyor."))
+                varsayilan_ozet = str(hazir_taslak.get("ozet") or "Onayınız bekleniyor.")
+                if metin and metin.strip():
+                    det = dogrula_deterministik(metin, ham_ciktilar)
+                    if not det.onay:
+                        ozet_guvenli = dogrula_deterministik(varsayilan_ozet, ham_ciktilar).onay
+                        ozet_metni = varsayilan_ozet if ozet_guvenli else _YASAK_YANIT_YEDEK_METNI
+                        dogrulama_onayli = False
+                        dogrulama_notu = det.neden
+                    elif det.uyari_notu:
+                        ozet_metni = f"{metin}\n\n> Not: {det.uyari_notu}"
+                        dogrulama_onayli = True
+                        dogrulama_notu = det.uyari_notu
+                    else:
+                        ozet_metni = metin
+                        dogrulama_onayli = True
+                        dogrulama_notu = det.uyari_notu
+                else:
+                    ozet_metni = varsayilan_ozet
+                    dogrulama_onayli = True
+                    dogrulama_notu = None
                 return {
                     "eylem_taslagi": hazir_taslak,
                     "taslak_yanit": ozet_metni,
+                    "dogrulama_onayli": dogrulama_onayli,
+                    "dogrulama_notu": dogrulama_notu,
                     "ham_arac_ciktilari": ham_ciktilar,
                     "token_toplam": token,
                     "iz_adimlari": [adim],
@@ -1422,6 +1443,12 @@ class AsistanGrafi:
                         mode="json",
                         by_alias=True,
                     )
+                    ozet_metni = str(
+                        degerler.get("taslak_yanit")
+                        or kesinti_taslak.get("ozet", "")
+                    )
+                    for parca in _metin_parcalarina_bol(ozet_metni):
+                        yield GrafOlayi(tur="metin", veri={"parca": parca})
                     yield GrafOlayi(
                         tur="eylem_onayi",
                         veri={"eylemTaslagi": taslak_olay},
@@ -1431,10 +1458,7 @@ class AsistanGrafi:
                         veri={
                             "izOzeti": iz_ozeti.model_dump(by_alias=True),
                             "eylemDurumu": "onay_bekliyor",
-                            "metin": str(
-                                degerler.get("taslak_yanit")
-                                or kesinti_taslak.get("ozet", "")
-                            ),
+                            "metin": ozet_metni,
                         },
                     )
                     return

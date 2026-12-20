@@ -7,7 +7,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
   eylemKarariGonder,
@@ -61,6 +61,41 @@ function aracDurumuEtiketi(olay: Extract<SseOlayi, { tur: 'arac' }>['veri']): st
     return `Araç tamamlandı: ${olay.aracAdi} (${olay.sureMs} ms)`
   }
   return `Araç tamamlandı: ${olay.aracAdi}`
+}
+
+const DISALLOWED_MARKDOWN_OGELERI = ['img']
+
+const MARKDOWN_BILESENLERI: Components = {
+  table: ({ children }) => (
+    <div className="tablo-sarici">
+      <table>{children}</table>
+    </div>
+  ),
+  a: ({ href, children }) => {
+    if (!href) {
+      return <span>{children}</span>
+    }
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+    )
+  },
+}
+
+function AsistanMarkdown({ icerik }: { icerik: string }) {
+  return (
+    <div className="asistan-markdown">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        disallowedElements={DISALLOWED_MARKDOWN_OGELERI}
+        unwrapDisallowed
+        components={MARKDOWN_BILESENLERI}
+      >
+        {icerik}
+      </ReactMarkdown>
+    </div>
+  )
 }
 
 interface HataBilgisi {
@@ -817,31 +852,7 @@ export function AsistanSayfasi() {
                       {mesaj.rol === 'kullanici' ? (
                         <p className="asistan-duz-metin">{mesaj.icerik}</p>
                       ) : (
-                        mesaj.icerik && (
-                          <div className="asistan-markdown">
-                            <ReactMarkdown
-                              remarkPlugins={[remarkGfm]}
-                              components={{
-                                table: ({ children }) => (
-                                  <div className="tablo-sarici">
-                                    <table>{children}</table>
-                                  </div>
-                                ),
-                                a: ({ href, children }) => (
-                                  <a
-                                    href={href}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                  >
-                                    {children}
-                                  </a>
-                                ),
-                              }}
-                            >
-                              {mesaj.icerik}
-                            </ReactMarkdown>
-                          </div>
-                        )
+                        mesaj.icerik && <AsistanMarkdown icerik={mesaj.icerik} />
                       )}
                     </div>
 
@@ -865,29 +876,7 @@ export function AsistanSayfasi() {
                 {gonderiliyor && canliMetin && (
                   <article className="asistan-mesaj mesaj-asistan">
                     <div className="asistan-mesaj-balon">
-                      <div className="asistan-markdown">
-                        <ReactMarkdown
-                          remarkPlugins={[remarkGfm]}
-                          components={{
-                            table: ({ children }) => (
-                              <div className="tablo-sarici">
-                                <table>{children}</table>
-                              </div>
-                            ),
-                            a: ({ href, children }) => (
-                              <a
-                                href={href}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                              >
-                                {children}
-                              </a>
-                            ),
-                          }}
-                        >
-                          {canliMetin}
-                        </ReactMarkdown>
-                      </div>
+                      <AsistanMarkdown icerik={canliMetin} />
                     </div>
                   </article>
                 )}

@@ -797,3 +797,118 @@ def test_derin_analiz_deterministik_uyari_notu_korunur(
     yayilan_metin = "".join(o.veri["parca"] for o in olaylar if o.tur == "metin")
     assert "> Not:" in yayilan_metin
     assert "99.999,00 TL" in yayilan_metin
+
+
+def test_eylem_taslak_yasak_tavsiyeyi_engeller_ve_metin_olayi_eslesir(
+    izole_motor: Engine,
+    tmp_path: Path,
+) -> None:
+    """Taslak hazır dalında yasak tavsiye engellenir ve metin olayı tamamlandi.metin ile eşleşir."""
+    veri = _temel_veri_hazirla(izole_motor)
+
+    def hizli_yasak_eylem(*, messages, araclar, yapisal_sema, model_adi):
+        if getattr(yapisal_sema, "__name__", None) == "RotaKarari":
+            return yapisal_sema(rota="eylem", gerekce="Bütçe taslağı talebi.")
+        if not _arac_sonucu_var_mi(messages):
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "call_butce_yasak_1",
+                        "name": "butce_taslagi_hazirla",
+                        "args": {
+                            "kategori_id": veri["kat_market_id"],
+                            "ay": veri["ay"],
+                            "sinir_kurus": 750_000,
+                        },
+                    }
+                ],
+            )
+        return AIMessage(content="Bu hisseyi kesin al, garanti kazanç! Taslağınız hazır.")
+
+    saglayici = FakeModelSaglayici(
+        FakeChatModel("fake-hizli", hizli_yasak_eylem),
+        FakeChatModel("fake-guclu", lambda **_: AIMessage(content="Kullanılmamalı.")),
+    )
+    graf, cp = _graf_olustur(tmp_path, saglayici)
+    try:
+        olaylar = list(
+            graf.calistir(
+                oturum_id="oturum-eylem-yasak",
+                kullanici_id=veri["kullanici_id"],
+                oturum_fabrikasi=_oturum_fabrikasi(izole_motor),
+                mesaj="Market bütçemi 7.500 TL yap.",
+            )
+        )
+    finally:
+        cp.kapat()
+
+    turler = [o.tur for o in olaylar]
+    assert "metin" in turler
+    assert "eylem_onayi" in turler
+    assert turler.index("metin") < turler.index("eylem_onayi") < turler.index("tamamlandi")
+
+    yayilan_metin = "".join(o.veri["parca"] for o in olaylar if o.tur == "metin")
+    tamam = _tamamlandi_verisi(olaylar)
+    assert tamam["eylemDurumu"] == "onay_bekliyor"
+    assert yayilan_metin == tamam["metin"]
+    assert "hisseyi" not in yayilan_metin.casefold()
+    assert "garanti kazanç" not in yayilan_metin.casefold()
+    assert "7.500,00 TL" in yayilan_metin
+    assert tamam["izOzeti"]["dogrulamaOnayli"] is False
+    assert tamam["izOzeti"]["dogrulamaNotu"]
+
+
+def test_eylem_taslak_uyari_notu_eklenir_ve_metin_olayi_eslesir(
+    izole_motor: Engine,
+    tmp_path: Path,
+) -> None:
+    """Taslak hazır dalında araçta olmayan TL tutarı uyarı notu üretir ve SSE metni eşleşir."""
+    veri = _temel_veri_hazirla(izole_motor)
+
+    def hizli_uyarili_eylem(*, messages, araclar, yapisal_sema, model_adi):
+        if getattr(yapisal_sema, "__name__", None) == "RotaKarari":
+            return yapisal_sema(rota="eylem", gerekce="Bütçe taslağı talebi.")
+        if not _arac_sonucu_var_mi(messages):
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "call_butce_uyari_1",
+                        "name": "butce_taslagi_hazirla",
+                        "args": {
+                            "kategori_id": veri["kat_market_id"],
+                            "ay": veri["ay"],
+                            "sinir_kurus": 750_000,
+                        },
+                    }
+                ],
+            )
+        return AIMessage(content="Taslak hazır; önceki harcamanız 99.999,00 TL olarak görünüyor.")
+
+    saglayici = FakeModelSaglayici(
+        FakeChatModel("fake-hizli", hizli_uyarili_eylem),
+        FakeChatModel("fake-guclu", lambda **_: AIMessage(content="Kullanılmamalı.")),
+    )
+    graf, cp = _graf_olustur(tmp_path, saglayici)
+    try:
+        olaylar = list(
+            graf.calistir(
+                oturum_id="oturum-eylem-uyari",
+                kullanici_id=veri["kullanici_id"],
+                oturum_fabrikasi=_oturum_fabrikasi(izole_motor),
+                mesaj="Market bütçemi 7.500 TL yap.",
+            )
+        )
+    finally:
+        cp.kapat()
+
+    yayilan_metin = "".join(o.veri["parca"] for o in olaylar if o.tur == "metin")
+    tamam = _tamamlandi_verisi(olaylar)
+    assert tamam["eylemDurumu"] == "onay_bekliyor"
+    assert yayilan_metin == tamam["metin"]
+    assert "> Not:" in yayilan_metin
+    assert "99.999,00 TL" in yayilan_metin
+    assert tamam["izOzeti"]["dogrulamaOnayli"] is True
+    assert tamam["izOzeti"]["dogrulamaNotu"]
+    assert "99.999,00 TL" in tamam["izOzeti"]["dogrulamaNotu"]

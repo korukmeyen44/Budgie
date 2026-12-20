@@ -8,7 +8,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .asistan.depolama import CheckpointYoneticisi
-from .asistan.yonlendirici import checkpoint_yoneticisi_getir
+from .asistan.yonlendirici import (
+    checkpoint_yoneticisi_getir,
+    oturum_kilitleri_birak_hepsi,
+    oturum_kilitleri_edin_hepsi,
+)
 from .ayarlar import ayarlar
 from .guvenlik import (
     erisim_belirteci_olustur,
@@ -164,34 +168,64 @@ def hesabimi_sil(
                 detail="Sistemdeki son yönetici hesabı silinemez.",
             )
 
+    kullanici_id = kullanici.id
     thread_ids = list(
         oturum.scalars(
-            select(AsistanOturumu.id).where(AsistanOturumu.kullanici_id == kullanici.id)
+            select(AsistanOturumu.id).where(AsistanOturumu.kullanici_id == kullanici_id)
         ).all()
     )
-    # Önce ayrı checkpoint SQLite dosyası temizlenir; hata olursa budgie.db değişmeden 500 döner.
-    try:
-        checkpoint_yoneticisi.threadleri_sil(thread_ids)
-    except Exception as hata:
+    alindi, edinilen_idleri = oturum_kilitleri_edin_hepsi(thread_ids)
+    if not alindi:
         raise HTTPException(
-            status_code=500,
-            detail="Sohbet geçmişi temizlenemediği için hesap silme tamamlanamadı.",
-        ) from hata
+            status_code=409,
+            detail=(
+                "Devam eden bir asistan işlemi bulunduğu için hesap silme şu anda yapılamıyor. "
+                "Lütfen işlem tamamlandıktan sonra tekrar deneyin."
+            ),
+        )
 
-    # SQLite üzerinde ON DELETE RESTRICT kurallarına takılmamak için tüm alt veriler
-    # bağımlılık sırasıyla tek transaction içinde silinir; ortak varsayılan kategorilere dokunulmaz.
-    for tablo in (
-        AsistanMesaji,
-        AsistanOturumu,
-        Islem,
-        Butce,
-        TekrarlayanIslem,
-        IceAktarma,
-        Hesap,
-        Kategori,
-    ):
-        oturum.execute(delete(tablo).where(tablo.kullanici_id == kullanici.id))
+    try:
+        # Okuma görüntüsünü yenileyip kilit alımı sırasında yeni oturum açılmadığını doğrula.
+        oturum.rollback()
+        guncel_thread_ids = list(
+            oturum.scalars(
+                select(AsistanOturumu.id).where(AsistanOturumu.kullanici_id == kullanici_id)
+            ).all()
+        )
+        if set(guncel_thread_ids) != set(thread_ids):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Hesabınızda yeni bir asistan oturumu başlatıldığı için silme iptal edildi. "
+                    "Lütfen tekrar deneyin."
+                ),
+            )
 
-    oturum.execute(delete(Kullanici).where(Kullanici.id == kullanici.id))
-    oturum.commit()
-    return Response(status_code=204)
+        # Önce ayrı checkpoint SQLite dosyası temizlenir; hata olursa budgie.db değişmeden 500 döner.
+        try:
+            checkpoint_yoneticisi.threadleri_sil(guncel_thread_ids)
+        except Exception as hata:
+            raise HTTPException(
+                status_code=500,
+                detail="Sohbet geçmişi temizlenemediği için hesap silme tamamlanamadı.",
+            ) from hata
+
+        # SQLite üzerinde ON DELETE RESTRICT kurallarına takılmamak için tüm alt veriler
+        # bağımlılık sırasıyla tek transaction içinde silinir; ortak varsayılan kategorilere dokunulmaz.
+        for tablo in (
+            AsistanMesaji,
+            AsistanOturumu,
+            Islem,
+            Butce,
+            TekrarlayanIslem,
+            IceAktarma,
+            Hesap,
+            Kategori,
+        ):
+            oturum.execute(delete(tablo).where(tablo.kullanici_id == kullanici_id))
+
+        oturum.execute(delete(Kullanici).where(Kullanici.id == kullanici_id))
+        oturum.commit()
+        return Response(status_code=204)
+    finally:
+        oturum_kilitleri_birak_hepsi(edinilen_idleri)
