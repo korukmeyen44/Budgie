@@ -25,7 +25,7 @@ from langgraph.graph.message import add_messages
 from langgraph.types import Command, interrupt
 from opentelemetry import context as otel_context
 from opentelemetry import trace
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from .araclar import AracHatasi, FinansalAracServisi, OturumFabrikasi
 from .depolama import CheckpointYoneticisi
@@ -613,6 +613,10 @@ def _arac_dongusu_calistir(
     araclar: list[StructuredTool],
     maks_adim: int,
     iptal_olayi: threading.Event,
+    baglam: _CalismaBaglami | None = None,
+    dugum_adi: str = "",
+    kullanilan_araclar: list[str] | None = None,
+    ham_ciktilar: list[str] | None = None,
 ) -> tuple[str, int]:
     """Bounded tool-calling döngüsünü çalıştırır; son metin ve toplam tokenı döndürür."""
     bagli_model = model.bind_tools(araclar)
@@ -649,7 +653,54 @@ def _arac_dongusu_calistir(
                     ensure_ascii=False,
                 )
             else:
-                sonuc_metni = str(arac.invoke(cagri_args))
+                try:
+                    sonuc_metni = str(arac.invoke(cagri_args))
+                except ValidationError as hata:
+                    ilk = hata.errors()[0] if hata.errors() else None
+                    if ilk:
+                        alan = ".".join(str(parca) for parca in ilk.get("loc", ()))
+                        detay = str(ilk.get("msg", "Geçersiz parametre."))
+                        mesaj = f"{alan}: {detay}" if alan else detay
+                    else:
+                        mesaj = "Geçersiz araç parametreleri."
+                    sonuc_metni = json.dumps(
+                        {"hata": True, "kod": 422, "mesaj": mesaj},
+                        ensure_ascii=False,
+                    )
+                    if kullanilan_araclar is not None:
+                        kullanilan_araclar.append(cagri_adi)
+                    if ham_ciktilar is not None:
+                        ham_ciktilar.append(sonuc_metni)
+                    if baglam is not None:
+                        baglam.olay_yay(
+                            "arac",
+                            {
+                                "dugum": dugum_adi,
+                                "aracAdi": cagri_adi,
+                                "durum": "basladi",
+                            },
+                        )
+                    with _span_ac(
+                        f"budgie.asistan.arac.{cagri_adi}",
+                        {
+                            "dugum": dugum_adi,
+                            "arac.adi": cagri_adi,
+                            "arac.durum": "hata",
+                            "arac.hata_kodu": 422,
+                            "arac.sure_ms": 0,
+                        },
+                    ) as span:
+                        span.record_exception(hata)
+                    if baglam is not None:
+                        baglam.olay_yay(
+                            "arac",
+                            {
+                                "dugum": dugum_adi,
+                                "aracAdi": cagri_adi,
+                                "durum": "tamamlandi",
+                                "sureMs": 0,
+                            },
+                        )
             konusma.append(ToolMessage(content=sonuc_metni, tool_call_id=cagri_id))
 
     return son_metin.strip(), toplam_token
@@ -895,6 +946,10 @@ class AsistanGrafi:
                 araclar=araclar,
                 maks_adim=_HIZLI_ADIM_SINIRI,
                 iptal_olayi=baglam.iptal_olayi,
+                baglam=baglam,
+                dugum_adi="hizli_analist",
+                kullanilan_araclar=kullanilan_araclar,
+                ham_ciktilar=ham_ciktilar,
             )
             adim = IzAdimi(
                 dugum="hizli_analist",
@@ -938,6 +993,10 @@ class AsistanGrafi:
                 araclar=araclar,
                 maks_adim=_UZMAN_ADIM_SINIRI,
                 iptal_olayi=baglam.iptal_olayi,
+                baglam=baglam,
+                dugum_adi="harcama_analisti",
+                kullanilan_araclar=kullanilan_araclar,
+                ham_ciktilar=ham_ciktilar,
             )
             adim = IzAdimi(
                 dugum="harcama_analisti",
@@ -981,6 +1040,10 @@ class AsistanGrafi:
                 araclar=araclar,
                 maks_adim=_UZMAN_ADIM_SINIRI,
                 iptal_olayi=baglam.iptal_olayi,
+                baglam=baglam,
+                dugum_adi="butce_planlayici",
+                kullanilan_araclar=kullanilan_araclar,
+                ham_ciktilar=ham_ciktilar,
             )
             adim = IzAdimi(
                 dugum="butce_planlayici",
@@ -1069,6 +1132,10 @@ class AsistanGrafi:
                 hizli_model = self._model_saglayici.hizli_model_getir()
                 verifier_model_adi = _model_adi(hizli_model)
                 sonuc = dogrula_llm(hizli_model, taslak, ham_ciktilar)
+                if sonuc.onay and not sonuc.uyari_notu and det_sonuc.uyari_notu:
+                    sonuc = sonuc.model_copy(
+                        update={"uyari_notu": det_sonuc.uyari_notu}
+                    )
 
             span.set_attribute("dogrulama.onay", sonuc.onay)
             adim = IzAdimi(
@@ -1143,6 +1210,10 @@ class AsistanGrafi:
                 araclar=araclar,
                 maks_adim=_EYLEM_ADIM_SINIRI,
                 iptal_olayi=baglam.iptal_olayi,
+                baglam=baglam,
+                dugum_adi="eylem_ajani",
+                kullanilan_araclar=kullanilan_araclar,
+                ham_ciktilar=ham_ciktilar,
             )
             adim = IzAdimi(
                 dugum="eylem_ajani",
@@ -1347,9 +1418,13 @@ class AsistanGrafi:
                 graf_span.set_attribute("rota", iz_ozeti.rota)
                 kesinti_taslak = _kesinti_degeri_getir(durum_goruntusu)
                 if kesinti_taslak is not None:
+                    taslak_olay = EylemTaslagi.model_validate(kesinti_taslak).model_dump(
+                        mode="json",
+                        by_alias=True,
+                    )
                     yield GrafOlayi(
                         tur="eylem_onayi",
-                        veri={"eylemTaslagi": kesinti_taslak},
+                        veri={"eylemTaslagi": taslak_olay},
                     )
                     yield GrafOlayi(
                         tur="tamamlandi",

@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
+import json
 from pathlib import Path
 from typing import Any
 
@@ -512,7 +513,13 @@ def test_eylem_rotasi_hitl_onayla_ve_reddet(
                 mesaj="Market bütçemi 7.500 TL yap.",
             )
         )
-        assert any(o.tur == "eylem_onayi" for o in olaylar_onay)
+        onay_olaylari = [o for o in olaylar_onay if o.tur == "eylem_onayi"]
+        assert onay_olaylari
+        taslak_olay = onay_olaylari[-1].veri["eylemTaslagi"]
+        assert "eylemTuru" in taslak_olay
+        assert "gosterimAlanlari" in taslak_olay
+        assert "eylem_turu" not in taslak_olay
+        assert "gosterim_alanlari" not in taslak_olay
         tamam_onay = _tamamlandi_verisi(olaylar_onay)
         assert tamam_onay["eylemDurumu"] == "onay_bekliyor"
 
@@ -652,3 +659,141 @@ def test_otel_spanlari_uretilir(
     assert "budgie.asistan.dugum.hizli_analist" in uretilen_spanlar
     assert "budgie.asistan.dugum.dogrulayici" in uretilen_spanlar
     assert "budgie.asistan.arac.hesap_bakiyelerini_getir" in uretilen_spanlar
+
+
+def test_arac_sema_dogrulama_hatasi_422_tool_message_doner(
+    izole_motor: Engine,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Geçersiz araç argümanları grafı düşürmez; 422 ToolMessage ve hata spanı üretir."""
+    veri = _temel_veri_hazirla(izole_motor)
+    arac_span_ozellikleri: list[tuple[str, dict[str, Any], list[BaseException]]] = []
+
+    class SahteSpan:
+        def __init__(self, ad: str) -> None:
+            self.ad = ad
+            self.ozellikler: dict[str, Any] = {}
+            self.hatalar: list[BaseException] = []
+
+        def set_attribute(self, key: str, value: Any) -> None:
+            self.ozellikler[key] = value
+
+        def record_exception(self, exc: BaseException) -> None:
+            self.hatalar.append(exc)
+
+        def set_status(self, status: Any) -> None:
+            return None
+
+    class SahteSpanBaglami:
+        def __init__(self, ad: str) -> None:
+            self.span = SahteSpan(ad)
+
+        def __enter__(self) -> SahteSpan:
+            return self.span
+
+        def __exit__(self, exc_type, exc, tb) -> bool:
+            if self.span.ad.startswith("budgie.asistan.arac."):
+                arac_span_ozellikleri.append(
+                    (self.span.ad, dict(self.span.ozellikler), list(self.span.hatalar))
+                )
+            return False
+
+    class SahteTracer:
+        def start_as_current_span(self, name: str, **kwargs: Any) -> SahteSpanBaglami:
+            return SahteSpanBaglami(name)
+
+    monkeypatch.setattr(trace, "get_tracer", lambda name: SahteTracer())
+
+    gorulen_tool_mesajlari: list[str] = []
+
+    def hizli_hatali_arac(*, messages, araclar, yapisal_sema, model_adi):
+        sema_adi = getattr(yapisal_sema, "__name__", None)
+        if sema_adi == "RotaKarari":
+            return yapisal_sema(rota="eylem", gerekce="Bütçe taslağı denemesi.")
+        tool_mesajlari = [m for m in messages if isinstance(m, ToolMessage)]
+        if not tool_mesajlari:
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "call_hatali_1",
+                        "name": "butce_taslagi_hazirla",
+                        "args": {"kategori_id": veri["kat_market_id"], "sinir_kurus": -500},
+                    }
+                ],
+            )
+        gorulen_tool_mesajlari.append(str(tool_mesajlari[-1].content))
+        return AIMessage(content="Geçerli bir ay ve pozitif tutar belirtir misiniz?")
+
+    saglayici = FakeModelSaglayici(
+        FakeChatModel("fake-hizli", hizli_hatali_arac),
+        FakeChatModel("fake-guclu", lambda **_: AIMessage(content="Kullanılmamalı.")),
+    )
+    graf, cp = _graf_olustur(tmp_path, saglayici)
+    try:
+        olaylar = list(
+            graf.calistir(
+                oturum_id="oturum-arac-422",
+                kullanici_id=veri["kullanici_id"],
+                oturum_fabrikasi=_oturum_fabrikasi(izole_motor),
+                mesaj="Market bütçesi oluştur.",
+            )
+        )
+    finally:
+        cp.kapat()
+
+    assert not any(o.tur == "hata" for o in olaylar)
+    assert gorulen_tool_mesajlari
+    yuk = json.loads(gorulen_tool_mesajlari[0])
+    assert yuk["hata"] is True
+    assert yuk["kod"] == 422
+
+    assert len(arac_span_ozellikleri) == 1
+    span_ad, ozellikler, hatalar = arac_span_ozellikleri[0]
+    assert span_ad == "budgie.asistan.arac.butce_taslagi_hazirla"
+    assert ozellikler["arac.durum"] == "hata"
+    assert ozellikler["arac.hata_kodu"] == 422
+    assert hatalar
+
+    tamam = _tamamlandi_verisi(olaylar)
+    assert tamam["eylemDurumu"] == "yok"
+    assert "butce_taslagi_hazirla" in tamam["izOzeti"]["araclar"]
+
+
+def test_derin_analiz_deterministik_uyari_notu_korunur(
+    izole_motor: Engine,
+    tmp_path: Path,
+) -> None:
+    """Derin analizde LLM doğrulayıcı onaylasa da deterministik TL uyarı notu korunur."""
+    veri = _temel_veri_hazirla(izole_motor)
+    kayit: list[dict[str, Any]] = []
+    saglayici = _sahte_analiz_saglayici(
+        "derin_analiz",
+        kayit=kayit,
+        dogrulayici_onay=True,
+        ay=veri["ay"],
+        sentez_yanit="Toplam harcamanız 99.999,00 TL olarak görünüyor.",
+    )
+    graf, cp = _graf_olustur(tmp_path, saglayici)
+    try:
+        olaylar = list(
+            graf.calistir(
+                oturum_id="oturum-det-uyari",
+                kullanici_id=veri["kullanici_id"],
+                oturum_fabrikasi=_oturum_fabrikasi(izole_motor),
+                mesaj="Detaylı harcama analizi yap.",
+            )
+        )
+    finally:
+        cp.kapat()
+
+    tamam = _tamamlandi_verisi(olaylar)
+    iz = tamam["izOzeti"]
+    assert iz["dogrulamaOnayli"] is True
+    assert iz["dogrulamaNotu"] is not None
+    assert "99.999,00 TL" in iz["dogrulamaNotu"]
+
+    yayilan_metin = "".join(o.veri["parca"] for o in olaylar if o.tur == "metin")
+    assert "> Not:" in yayilan_metin
+    assert "99.999,00 TL" in yayilan_metin
