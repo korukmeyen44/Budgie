@@ -31,6 +31,7 @@ from app.guvenlik import (  # noqa: E402
     mcp_kimlik_hiz_sinirlayici,
 )
 from app.main import app  # noqa: E402
+from app.mcp_sunucu import mcp_oturum_fabrikasi_ayarla  # noqa: E402
 from app.veritabani import motor_olustur, veritabani_oturumu, veritabanini_olustur  # noqa: E402
 
 
@@ -142,8 +143,10 @@ def api_istemcisi(
     app.dependency_overrides[asistan_oturum_fabrikasi_getir] = lambda: test_oturum_fabrikasi
     app.dependency_overrides[checkpoint_yoneticisi_getir] = lambda: izole_checkpoint
     app.dependency_overrides[asistan_grafi_getir] = test_asistan_grafi
+    mcp_oturum_fabrikasi_ayarla(test_oturum_fabrikasi)
     try:
         with TestClient(app) as istemci:
             yield istemci
     finally:
+        mcp_oturum_fabrikasi_ayarla(None)
         app.dependency_overrides.clear()

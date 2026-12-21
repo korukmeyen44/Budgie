@@ -1,4 +1,4 @@
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .asistan.gunluk import asistan_gunluklemesini_yapilandir
 from .asistan.yonlendirici import checkpoint_yoneticisini_kapat
@@ -18,7 +19,7 @@ from .ice_aktarma import router as ice_aktarma_router
 from .islemler import router as islemler_router
 from .kategoriler import router as kategoriler_router
 from .kimlik import router as kimlik_router
-from .mcp_sunucu import mcp_anahtarlar_router
+from .mcp_sunucu import mcp_anahtarlar_router, mcp_yoneticisi
 from .raporlar import router as raporlar_router
 from .tekrarlayan import router as tekrarlayan_router
 from .veritabani import veritabani_oturumu, veritabanini_olustur
@@ -31,9 +32,29 @@ async def yasam_dongusu(_uygulama: FastAPI):
     # Sunucu her açıldığında eksik tablolar varsa oluşturur; mevcut kalıcı veriye dokunmaz.
     veritabanini_olustur()
     try:
-        yield
+        async with AsyncExitStack() as yigin:
+            if ayarlar.mcp_etkin:
+                await yigin.enter_async_context(mcp_yoneticisi.calistir())
+            yield
     finally:
         checkpoint_yoneticisini_kapat()
+
+
+class _McpYolYonlendirici:
+    """/mcp ve /mcp/ isteklerini 307 yönlendirmesi üretmeden doğrudan MCP ASGI katmanına iletir."""
+
+    def __init__(self, uygulama: ASGIApp) -> None:
+        self._uygulama = uygulama
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if (
+            scope["type"] == "http"
+            and ayarlar.mcp_etkin
+            and scope.get("path") in ("/mcp", "/mcp/")
+        ):
+            await mcp_yoneticisi.asgi_uygula(scope, receive, send)
+            return
+        await self._uygulama(scope, receive, send)
 
 
 app = FastAPI(title="Budgie", lifespan=yasam_dongusu)
@@ -58,11 +79,12 @@ async def guvenlik_basliklari_ekle(istek: Request, sonraki):
             "Content-Security-Policy",
             "default-src 'none'; frame-ancestors 'none'",
         )
-    if istek.url.path.startswith("/auth/"):
+    if istek.url.path.startswith("/auth/") or istek.url.path in ("/mcp", "/mcp/"):
         yanit.headers.setdefault("Cache-Control", "no-store")
     return yanit
 
 
+app.add_middleware(_McpYolYonlendirici)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ayarlar.cors_koken_listesi,
