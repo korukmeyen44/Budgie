@@ -9,6 +9,7 @@ _BUDGIE_ISLEYICI_BAYRAGI = "_budgie_asistan_isleyici"
 
 _GOOGLE_ANAHTAR_RE = re.compile(r"AIza[0-9A-Za-z\-_]{10,}")
 _BEARER_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._\-]+")
+_MCP_ANAHTAR_RE = re.compile(r"bg_mcp_[A-Za-z0-9_\-]+")
 _API_ANAHTAR_PARAM_RE = re.compile(
     r"(?i)(api[_-]?key|google_api_key)\s*[:=]\s*[^\s&,'\"}\)]+"
 )
@@ -16,9 +17,10 @@ _SATIR_SONU_RE = re.compile(r"[\r\n\t]+")
 
 
 def hassas_metin_maskele(metin: str) -> str:
-    """Metin içindeki API anahtarı ve Bearer belirteci gibi gizli bilgileri maskeler."""
+    """Metin içindeki API anahtarı, MCP PAT ve Bearer belirteci gibi gizli bilgileri maskeler."""
     sonuc = _GOOGLE_ANAHTAR_RE.sub("[GIZLI_ANAHTAR]", metin)
     sonuc = _BEARER_RE.sub("Bearer [GIZLI_BELIRTEC]", sonuc)
+    sonuc = _MCP_ANAHTAR_RE.sub("[GIZLI_MCP_ANAHTARI]", sonuc)
     sonuc = _API_ANAHTAR_PARAM_RE.sub(r"\1=[GIZLI]", sonuc)
     return sonuc
 
@@ -40,17 +42,13 @@ def _deger_bicimle(deger: Any, maks_uzunluk: int = 240) -> str:
     return temiz
 
 
-def asistan_gunluklemesini_yapilandir(seviye: str = "INFO") -> logging.Logger:
-    """app.asistan günlükçüsünü yinelenen işleyici eklemeden yapılandırır."""
-    norm_seviye = seviye.strip().upper()
-    if norm_seviye not in _GECERLI_SEVIYELER:
-        norm_seviye = "INFO"
+def _logger_yapilandir(logger_adi: str, seviye_kodu: int) -> logging.Logger:
+    """Belirtilen logger'ı yinelenen işleyici eklemeden standart biçimleyiciyle yapılandırır."""
+    hedef_logger = logging.getLogger(logger_adi)
+    hedef_logger.setLevel(seviye_kodu)
+    hedef_logger.propagate = True
 
-    asistan_logger = logging.getLogger("app.asistan")
-    asistan_logger.setLevel(getattr(logging, norm_seviye))
-    asistan_logger.propagate = True
-
-    if not any(getattr(h, _BUDGIE_ISLEYICI_BAYRAGI, False) for h in asistan_logger.handlers):
+    if not any(getattr(h, _BUDGIE_ISLEYICI_BAYRAGI, False) for h in hedef_logger.handlers):
         isleyici = logging.StreamHandler()
         isleyici.setFormatter(
             logging.Formatter(
@@ -59,8 +57,20 @@ def asistan_gunluklemesini_yapilandir(seviye: str = "INFO") -> logging.Logger:
             )
         )
         setattr(isleyici, _BUDGIE_ISLEYICI_BAYRAGI, True)
-        asistan_logger.addHandler(isleyici)
+        hedef_logger.addHandler(isleyici)
 
+    return hedef_logger
+
+
+def asistan_gunluklemesini_yapilandir(seviye: str = "INFO") -> logging.Logger:
+    """app.asistan ve app.mcp_sunucu günlükçülerini yinelenen işleyici eklemeden yapılandırır."""
+    norm_seviye = seviye.strip().upper()
+    if norm_seviye not in _GECERLI_SEVIYELER:
+        norm_seviye = "INFO"
+
+    seviye_kodu = getattr(logging, norm_seviye)
+    asistan_logger = _logger_yapilandir("app.asistan", seviye_kodu)
+    _logger_yapilandir("app.mcp_sunucu", seviye_kodu)
     return asistan_logger
 
 

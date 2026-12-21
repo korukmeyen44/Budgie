@@ -37,6 +37,13 @@ class Ayarlar(BaseSettings):
     asistan_hiz_pencere_saniye: int = Field(default=60, ge=1)
     asistan_zaman_asimi_saniye: int = Field(default=60, ge=5)
     asistan_log_seviyesi: str = "INFO"
+    mcp_etkin: bool = True
+    mcp_hiz_siniri: int = Field(default=60, ge=1)
+    mcp_hiz_pencere_saniye: int = Field(default=60, ge=1)
+    mcp_kimlik_hiz_siniri: int = Field(default=20, ge=1)
+    mcp_izinli_hostlar: str = (
+        "localhost,localhost:*,127.0.0.1,127.0.0.1:*,sunucu,sunucu:*"
+    )
 
     @field_validator("asistan_log_seviyesi")
     @classmethod
@@ -50,10 +57,19 @@ class Ayarlar(BaseSettings):
             )
         return temiz
 
+    @staticmethod
+    def _virgullu_liste_ayir(deger: str) -> list[str]:
+        return [parca.strip() for parca in deger.split(",") if parca.strip()]
+
     @property
     def cors_koken_listesi(self) -> list[str]:
         """Virgülle ayrılmış CORS kökenlerini temizlenmiş liste olarak döndürür."""
-        return [koken.strip() for koken in self.cors_kokenleri.split(",") if koken.strip()]
+        return self._virgullu_liste_ayir(self.cors_kokenleri)
+
+    @property
+    def mcp_izinli_host_listesi(self) -> list[str]:
+        """Virgülle ayrılmış izinli MCP Host başlıklarını temizlenmiş liste olarak döndürür."""
+        return self._virgullu_liste_ayir(self.mcp_izinli_hostlar)
 
 
 ayarlar = Ayarlar()

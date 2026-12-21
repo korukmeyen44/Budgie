@@ -121,6 +121,14 @@ class HizSinirlayici:
         self._kilit = threading.Lock()
         self._kayitlar: dict[str, deque[float]] = defaultdict(deque)
 
+    def _temiz_kuyruk(self, anahtar: str, simdi: float, pencere_saniye: int) -> deque[float]:
+        """Pencere dışında kalan eski zaman damgalarını temizleyip kuyruğu döndürür."""
+        sinir_zamani = simdi - pencere_saniye
+        kuyruk = self._kayitlar[anahtar]
+        while kuyruk and kuyruk[0] <= sinir_zamani:
+            kuyruk.popleft()
+        return kuyruk
+
     def kontrol_et(
         self,
         anahtar: str,
@@ -129,18 +137,36 @@ class HizSinirlayici:
     ) -> tuple[bool, int]:
         """İsteğe izin verilip verilmediğini ve reddedilirse Retry-After süresini döndürür."""
         simdi = time.monotonic()
-        sinir_zamani = simdi - pencere_saniye
         with self._kilit:
-            kuyruk = self._kayitlar[anahtar]
-            while kuyruk and kuyruk[0] <= sinir_zamani:
-                kuyruk.popleft()
-
+            kuyruk = self._temiz_kuyruk(anahtar, simdi, pencere_saniye)
             if len(kuyruk) >= sinir:
                 kalan = max(1, math.ceil(pencere_saniye - (simdi - kuyruk[0])))
                 return False, kalan
 
             kuyruk.append(simdi)
             return True, 0
+
+    def engelli_mi(
+        self,
+        anahtar: str,
+        sinir: int,
+        pencere_saniye: int,
+    ) -> tuple[bool, int]:
+        """Yeni kayıt eklemeden anahtarın hız sınırını aşıp aşmadığını döndürür."""
+        simdi = time.monotonic()
+        with self._kilit:
+            kuyruk = self._temiz_kuyruk(anahtar, simdi, pencere_saniye)
+            if len(kuyruk) >= sinir:
+                kalan = max(1, math.ceil(pencere_saniye - (simdi - kuyruk[0])))
+                return True, kalan
+            return False, 0
+
+    def kaydet(self, anahtar: str, pencere_saniye: int) -> None:
+        """Anahtar için kayan pencereye yeni bir olay zaman damgası ekler."""
+        simdi = time.monotonic()
+        with self._kilit:
+            kuyruk = self._temiz_kuyruk(anahtar, simdi, pencere_saniye)
+            kuyruk.append(simdi)
 
     def sifirla(self) -> None:
         """Tüm kayıtlı hız sınırlama sayaçlarını temizler."""
@@ -150,6 +176,8 @@ class HizSinirlayici:
 
 giris_hiz_sinirlayici = HizSinirlayici()
 asistan_hiz_sinirlayici = HizSinirlayici()
+mcp_hiz_sinirlayici = HizSinirlayici()
+mcp_kimlik_hiz_sinirlayici = HizSinirlayici()
 
 
 def istemci_ip_al(istek: Request) -> str:
