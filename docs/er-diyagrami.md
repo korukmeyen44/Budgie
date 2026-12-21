@@ -1,6 +1,6 @@
 # Budgie veri modeli
 
-Budgie, ana uygulama veritabanı (`budgie.db`) üzerinde beş çekirdek tablo ile başlar; banka dökümü aktarımı için `ice_aktarmalar`, yapay zekâ asistan sohbet geçmişi ve HITL taslakları için `asistan_oturumlari` ve `asistan_mesajlari` tablolarını barındırır. LangGraph graf checkpoint durumları ise ayrı bir SQLite dosyasında (`budgie_asistan_checkpoint.db`) tutulur. Bu belge veritabanı tasarımını ve SQLAlchemy modellerine karşılık gelen kısıtları tanımlar.
+Budgie, ana uygulama veritabanı (`budgie.db`) üzerinde beş çekirdek tablo ile başlar; banka dökümü aktarımı için `ice_aktarmalar`, yapay zekâ asistan sohbet geçmişi ve HITL taslakları için `asistan_oturumlari` ve `asistan_mesajlari`, salt-okunur MCP kişisel erişim anahtarları için `mcp_anahtarlari` tablolarını barındırır. LangGraph graf checkpoint durumları ise ayrı bir SQLite dosyasında (`budgie_asistan_checkpoint.db`) tutulur. Bu belge veritabanı tasarımını ve SQLAlchemy modellerine karşılık gelen kısıtları tanımlar.
 
 ## Çekirdek ER diyagramı
 
@@ -154,5 +154,31 @@ erDiagram
 | İndeksler | Oturum listesi sıralaması için `ix_asistan_oturumlari_kullanici_guncellenme (kullanici_id, guncellenme_zamani)`; mesaj geçmişi için `ix_asistan_mesajlari_oturum_id (oturum_id, id)` ve `ix_asistan_mesajlari_kullanici_id (kullanici_id)` tanımlıdır. |
 | Ayrı checkpoint dosyası (`budgie_asistan_checkpoint.db`) | LangGraph `SqliteSaver` (`CheckpointYoneticisi`) iç `checkpoints` ve `writes` tablolarını ana `budgie.db` dosyası yerine `ASISTAN_CHECKPOINT_DB_YOLU` (varsayılan `sunucu/budgie_asistan_checkpoint.db`; Docker Compose'da `/app/veri/budgie_asistan_checkpoint.db`) üzerinde tutar. Böylece LangGraph iç şeması çekirdek finansal tablolardan ayrılır ve eşzamanlı SQLite yazma kilidi çakışmaları azaltılır. |
 | Checkpoint temizliği | `DELETE /asistan/oturumlar/{oturum_id}` ve `DELETE /auth/ben` çağrılarında ilgili `thread_id` (`asistan_oturumlari.id`) kayıtları `CheckpointYoneticisi` üzerinden de silinir. |
+
+## MCP erişim anahtarları (`mcp_anahtarlari`)
+
+```mermaid
+erDiagram
+    direction TB
+    KULLANICILAR ||--o{ MCP_ANAHTARLARI : "üretir"
+
+    MCP_ANAHTARLARI {
+        integer id PK
+        integer kullanici_id FK "ON DELETE CASCADE"
+        string ad "String(80), 1-80 karakter"
+        string anahtar_oneki "String(20), ilk 14 karakter"
+        string anahtar_ozeti UK "String(64), SHA-256 hex"
+        datetime olusturulma_zamani "UTC"
+        datetime son_kullanilma_zamani "UTC, nullable"
+        datetime son_gecerlilik_zamani "UTC, nullable"
+    }
+```
+
+| Konu | Uygulanan kural |
+| --- | --- |
+| İlişki ve silme (`1-N`) | `KULLANICILAR ||--o{ MCP_ANAHTARLARI`: `mcp_anahtarlari.kullanici_id` (`kullanicilar.id`) yabancı anahtarı `ON DELETE CASCADE` (`passive_deletes=True`) ile tanımlıdır. Ayrıca `DELETE /auth/ben` tek transaction içinde `McpAnahtari` satırlarını da siler. |
+| Tekillik ve indeksler | `anahtar_ozeti` üzerinde `uq_mcp_anahtarlari_anahtar_ozeti` (`UniqueConstraint`), `kullanici_id` üzerinde `ix_mcp_anahtarlari_kullanici_id` indeksi tanımlıdır. |
+| Ham anahtar saklamama | `bg_mcp_` + `secrets.token_urlsafe(32)` ham belirteç veritabanına yazılmaz; yalnızca `POST /auth/mcp-anahtarlari` (`201`) yanıtında 1 kez döndürülür. Veritabanında yalnızca küçük harf SHA-256 hex özeti (`anahtar_ozeti`) ve ayırt edici ilk 14 karakter (`anahtar_oneki`) saklanır. |
+| Kota ve son kullanım güncellemesi | Kullanıcı başına en fazla `10` anahtar (`MAKS_KULLANICI_ANAHTARI`, aşılırsa `409`) oluşturulabilir. `son_kullanilma_zamani`, başarılı `/mcp` doğrulamalarında `60` saniyelik kısıtla (`SON_KULLANILMA_ARALIGI_SANIYE`) en-iyi-çaba güncellenir. |
 
 Operasyon logları ayrı tutulur. Çoklu ajan asistanı finansal verilere `FinansalAracServisi` üzerinden (`kullanici_id` sunucu tarafından enjekte edilerek ve `Islem.eslendi=False` koşuluna uyarak) erişir; veritabanına yazma yalnızca kullanıcının HITL onayından sonra gerçekleşir.

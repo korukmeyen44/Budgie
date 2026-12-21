@@ -77,13 +77,13 @@ npm run build
 
 - **Tehdit modeli:** [docs/tehdit-modeli.md](docs/tehdit-modeli.md) dosyasında STRIDE tabanlı tehdit ve önlem matrisi yer alır.
 - **Giriş hız sınırlama:** `POST /auth/token` IP bazlı kayan pencere sınırlaması uygular (`GIRIS_HIZ_SINIRI`, `GIRIS_HIZ_PENCERE_SANIYE`; aşılınca HTTP `429` + `Retry-After`).
-- **Güvenlik başlıkları:** Tüm yanıtlarda `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Content-Security-Policy` (`/docs`, `/redoc`, `/openapi.json` hariç) ve `/auth/*` yollarında `Cache-Control: no-store` döndürülür.
+- **Güvenlik başlıkları:** Tüm yanıtlarda `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Content-Security-Policy` (`/docs`, `/redoc`, `/openapi.json` hariç) ve `/auth/*` ile `/mcp` yollarında `Cache-Control: no-store` döndürülür.
 - **Hesap ve veri silme:** `DELETE /auth/ben` (arayüzde sağ üstteki kullanıcı adına tıklayarak açılan **Profilim** ekranı) kullanıcıya ait tüm verileri tek transaction içinde siler.
 - Doğrulama: `sunucu/` altında `pytest tests/test_guvenlik.py` komutunu çalıştırın.
 
 ### E2 — Docker Compose ve GitHub Actions CI
 
-- **Konteyner dağıtımı:** Kök dizindeki `docker-compose.yml` dosyası `sunucu` (`8000`) ve Nginx ters vekilli `istemci` (`8080`, `/api/` → `sunucu:8000`, `/api/asistan/` için `proxy_buffering off` SSE desteği) servislerini `budgie_veri` kalıcı birimiyle (`budgie.db` ve `budgie_asistan_checkpoint.db`) başlatır:
+- **Konteyner dağıtımı:** Kök dizindeki `docker-compose.yml` dosyası `sunucu` (`8000`) ve Nginx ters vekilli `istemci` (`8080`, `/api/` → `sunucu:8000`, `/api/asistan/` ve `/api/mcp` için `proxy_buffering off` desteği) servislerini `budgie_veri` kalıcı birimiyle (`budgie.db` ve `budgie_asistan_checkpoint.db`) başlatır:
   ```powershell
   docker compose up --build
   ```
@@ -123,3 +123,46 @@ npm run build
   - `ASISTAN_CHECKPOINT_DB_YOLU` (varsayılan: `./budgie_asistan_checkpoint.db`; Docker'da `/app/veri/budgie_asistan_checkpoint.db`)
   - `ASISTAN_HIZ_SINIRI` (`15`), `ASISTAN_HIZ_PENCERE_SANIYE` (`60`), `ASISTAN_ZAMAN_ASIMI_SANIYE` (`60`)
 - **Doğrulama:** `sunucu/` altında `.\.venv\Scripts\python.exe -m pytest -k asistan -v` (API anahtarsız birim/API/eval testleri) veya anahtar tanımlıyken `.\.venv\Scripts\python.exe -m pytest -m canli_llm -v`.
+
+## Salt-Okunur MCP Katmanı (`/mcp`)
+
+- **`GEMINI_API_KEY` olmadan çalışma:** `sunucu/app/mcp_sunucu/` (`mcp==2.4.0`) paylaşılan `FinansalAracServisi` (`sunucu/app/asistan/araclar.py`) üzerinden doğrudan SQLite ve Python hesaplamalarını kullanır; harici LLM API anahtarı tanımlı olmasa bile `/mcp` (ve `/mcp/`) tam işlevseldir.
+- **Anahtar üretme (Profilim ekranı):** Sağ üstteki kullanıcı adına tıklayarak açılan **Profilim** (`/profil`) sayfasındaki **MCP Erişim Anahtarları (Salt-Okunur)** kartından en fazla `10` adet `bg_mcp_` önekli kişisel erişim anahtarı (PAT) oluşturulabilir. Ham anahtar ve hazır yapılandırma bloğu yalnızca oluşturma anında **tek seferlik** gösterilip kopyalanabilir; sonrasında yalnızca ilk 14 karakterlik önek, son kullanım ve son geçerlilik bilgisi listelenir ve tek tıkla iptal edilebilir.
+- **Kesin kimlik ve yetki ayrımı:** `/mcp` yalnızca `bg_mcp_` PAT belirteçlerini kabul eder; REST API ise yalnızca JWT oturum belirteçlerini kabul eder. Tüm MCP araçları `readOnlyHint=True` ile %100 salt-okunurdur.
+- **Antigravity (`~/.gemini/config/mcp_config.json`) örnekleri:**
+  - Yerel geliştirme (`uvicorn` ile `8000` portunda):
+    ```json
+    {
+      "mcpServers": {
+        "budgie": {
+          "serverUrl": "http://localhost:8000/mcp",
+          "headers": {
+            "Authorization": "Bearer bg_mcp_BURAYA_ANAHTARINIZI_YAZIN"
+          }
+        }
+      }
+    }
+    ```
+  - Docker Compose (`istemci` Nginx ters vekili üzerinden `8080` portunda):
+    ```json
+    {
+      "mcpServers": {
+        "budgie": {
+          "serverUrl": "http://localhost:8080/api/mcp",
+          "headers": {
+            "Authorization": "Bearer bg_mcp_BURAYA_ANAHTARINIZI_YAZIN"
+          }
+        }
+      }
+    }
+    ```
+- **8 salt-okunur araç:** `hesap_bakiyelerini_getir`, `kategorileri_listele`, `aylik_ozet_getir`, `donem_karsilastir`, `islem_ara`, `tekrarlayan_islemleri_getir`, `ay_sonu_projeksiyonu`, `tasarruf_simulasyonu`.
+- **4 hazır Türkçe prompt şablonu:** `aylik-durum-ozeti`, `harcama-trendi-ve-anomali`, `ay-sonu-butce-riski`, `tasarruf-hedefi-plani`.
+- **Ortam değişkenleri (`sunucu/.env` / `docker-compose.yml`):**
+  - `MCP_ETKIN` (varsayılan: `true`)
+  - `MCP_HIZ_SINIRI` (varsayılan: `60`), `MCP_HIZ_PENCERE_SANIYE` (varsayılan: `60`), `MCP_KIMLIK_HIZ_SINIRI` (varsayılan: `20`)
+  - `MCP_IZINLI_HOSTLAR` (varsayılan: `localhost,localhost:*,127.0.0.1,127.0.0.1:*,sunucu,sunucu:*`)
+- **Doğrulama:** `sunucu/` altında:
+  ```powershell
+  .\.venv\Scripts\python.exe -m pytest -k mcp -v
+  ```

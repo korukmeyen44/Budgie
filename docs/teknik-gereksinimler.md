@@ -8,7 +8,7 @@ Kaynak: WP (IST4017) Dönem Projeleri, 2026–2027 Güz, §5.4–5.7 ve §7.1–
 | --- | --- |
 | Önyüz | React 19, TypeScript, Vite, `react-router`, `react-markdown`, `remark-gfm` |
 | Stil | Düz CSS, Flexbox ve Grid |
-| Arka uç | Python 3.12, FastAPI, Pydantic 2, LangGraph, `langchain-core`, `langchain-google-genai`, `opentelemetry-api` |
+| Arka uç | Python 3.12, FastAPI, Pydantic 2, LangGraph, `langchain-core`, `langchain-google-genai`, `mcp`, `opentelemetry-api` |
 | Kalıcılık | SQLAlchemy 2 (bildirimsel model ve `select()`), SQLite (`budgie.db` + `langgraph-checkpoint-sqlite` ile `budgie_asistan_checkpoint.db`) |
 | Kimlik doğrulama | bcrypt, PyJWT, OAuth2 password akışı, pydantic-settings |
 | Test | pytest, FastAPI `TestClient`, `npx tsc --noEmit` |
@@ -157,3 +157,41 @@ Tüm `/asistan/*` uç noktaları `mevcut_kullanici` (JWT Bearer) ile korunur, `C
 | `/asistan` (`AsistanSayfasi`) | `istemci/src/App.tsx` içinde korumalı tam sayfa rota; sol sütunda oturum listesi, sağda güvenli Markdown sohbet akışı, canlı SSE durum şeridi, HITL onay kartları (`EylemOnayKarti`) ve açılır `AnalizIziPaneli`. |
 | `asistan_oturumlari` | `budgie.db` içinde kullanıcıya ait sohbet oturumları (`id` UUID = LangGraph `thread_id`, `ON DELETE CASCADE`). |
 | `asistan_mesajlari` | `budgie.db` içinde kullanıcı/asistan mesajları, `iz_ozeti_json`, `eylem_taslagi_json` ve `eylem_durumu` (`CHECK` + `ON DELETE CASCADE`). |
+
+## Salt-okunur MCP katmanı uzantısı ve ek kütüphane gerekçeleri
+
+Budgie, harici MCP istemcilerinin (Antigravity vb.) kişisel finans verilerini salt-okunur sorgulayabilmesi için çekirdek yığına ek olarak resmi MCP Python SDK'sını ekler.
+
+### Eklenen Python ve JavaScript kütüphaneleri
+
+| Paket ve sabitlenmiş sürüm | Konum | Kullanım amacı ve gerekçesi |
+| --- | --- | --- |
+| `mcp==2.4.0` | `sunucu/requirements.txt` | Resmi Model Context Protocol Python SDK 2.x (`MCPServer`, `TransportSecuritySettings`, `ToolAnnotations`, `CallToolResult`, `TextContent`). Streamable HTTP (`/mcp` ve `/mcp/`) üzerinden 8 salt-okunur aracı ve 4 Türkçe prompt şablonunu sunar; `FinansalAracServisi` ile sıfır kod tekrarı sağlar ve `GEMINI_API_KEY` gerektirmeden çalışır. |
+| *(Ek npm paketi yok)* | `istemci/package.json` | İstemciye yeni bir JavaScript paketi eklenmemiştir; `ProfilSayfasi.tsx` içindeki MCP anahtarı yönetimi mevcut React 19 + `fetch` (`istemci/src/api/mcp.ts`) ve TypeScript (`istemci/src/tipler/mcp.ts`) altyapısını kullanır. |
+
+### MCP ortam değişkenleri (`sunucu/.env` / `docker-compose.yml`)
+
+| Değişken | Varsayılan değer | Açıklama |
+| --- | --- | --- |
+| `MCP_ETKIN` | `true` | `false` yapıldığında FastAPI lifespan'inde MCP sunucusu başlatılmaz ve `/mcp` yolu devre dışı bırakılır. |
+| `MCP_HIZ_SINIRI` | `60` | Doğrulanmış kullanıcı (`kullanici:{id}`) başına pencere içi en fazla `/mcp` isteği. |
+| `MCP_HIZ_PENCERE_SANIYE` | `60` | MCP kullanıcı ve kimlik doğrulama hız sınırlaması için kayan pencere süresi (saniye). |
+| `MCP_KIMLIK_HIZ_SINIRI` | `20` | IP başına pencere içi en fazla başarısız `/mcp` kimlik doğrulama denemesi. |
+| `MCP_IZINLI_HOSTLAR` | `localhost,localhost:*,127.0.0.1,127.0.0.1:*,sunucu,sunucu:*` | `TransportSecuritySettings.allowed_hosts` ile DNS rebinding koruması için izinli `Host` başlıkları listesi. |
+
+### MCP yönetim ve protokol uç noktaları
+
+| Metot | Yol | Kimlik / Davranış | Hata kodları |
+| --- | --- | --- | --- |
+| `GET` | `/auth/mcp-anahtarlari` | JWT Bearer (`mevcut_kullanici`). Kullanıcının PAT kayıtlarını ham anahtar ve özet olmadan en yeniden eskiye listeler. | `401` |
+| `POST` | `/auth/mcp-anahtarlari` | JWT Bearer (`mevcut_kullanici`). `{ ad, gecerlilikGunu? }` alır; `bg_mcp_` PAT üretip ham anahtarı yalnız bu `201` yanıtında 1 kez döndürür (kullanıcı başına en fazla `10` anahtar). | `401`, `409`, `422` |
+| `DELETE` | `/auth/mcp-anahtarlari/{anahtar_id}` | JWT Bearer (`mevcut_kullanici`). Kullanıcıya ait PAT kaydını kalıcı olarak siler (`204`); başkasının anahtarında `404` döner. | `401`, `404` |
+| `POST` / `GET` / `DELETE` | `/mcp` (ve `/mcp/`) | `bg_mcp_` PAT Bearer (`McpKimlikAraKatmani`). `_McpYolYonlendirici` `307` yönlendirmesi üretmeden Streamable HTTP (`stateless_http=True`, `json_response=True`) katmanına iletir. | `401`, `429` (`Retry-After`), `503` |
+| `POST` / `GET` / `DELETE` | `/api/mcp` (`istemci/nginx.conf`) | Nginx ters vekili `^/api/mcp/?$` yolunu `/mcp` olarak yeniden yazar (`proxy_buffering off`, `proxy_cache off`, `proxy_read_timeout 120s`). | `401`, `429`, `502`/`503` |
+
+### MCP istemci görünümü ve veritabanı tablosu
+
+| Bileşen / Tablo | Konum / Amaç |
+| --- | --- |
+| `/profil` (`ProfilSayfasi`) | `istemci/src/sayfalar/ProfilSayfasi.tsx` içinde korumalı rota; **MCP Erişim Anahtarları (Salt-Okunur)** kartıyla anahtar oluşturma, tek seferlik ham anahtar ve hazır Antigravity `mcp_config.json` kopyalama ve anahtar iptali sunar. |
+| `mcp_anahtarlari` | `budgie.db` içinde PAT kayıtları (`id`, `kullanici_id`, `ad`, `anahtar_oneki`, `anahtar_ozeti` `UNIQUE`, `olusturulma_zamani`, `son_kullanilma_zamani`, `son_gecerlilik_zamani`; `ON DELETE CASCADE`). |

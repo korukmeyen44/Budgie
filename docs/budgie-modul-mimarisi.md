@@ -26,7 +26,8 @@ Bir kullanıcı birden fazla banka hesabı profili oluşturabilir. Bankadan ald�
 | **Bütçeler** | Kullanıcıya ait bütçe limitlerini ve eşik kurallarını yönetir. Eşikleri değerlendirmek için İşlemler’den ilgili harcama toplamını alır. | Bütçe politikası değiştiğinde işlem kayıtlarına veya harcama toplamını üreten kurallara müdahale gerekmez. |
 | **Tekrarlayan İşlemler** | Kira, abonelik veya maaş gibi aylık tekrarlayan kuralları yönetir, kesişen dönemli mükerrer kuralları `409` ile engeller ve `uq_islemler_tekrarlayan_ay` + savepoint ile eşzamanlı çift üretim olmadan işlemleri oluşturur. | Dönemsel üretim ve çakışma kuralları tek yerde toplanır. |
 | **Yönetim** | Yalnızca `yonetici` rolü için ortak varsayılan kategorileri (`islemSayisi`, `butceSayisi`, `tekrarlayanSayisi` sayaçlarıyla) ve anonim sistem özetini sunar. | Kişisel işlem ve bakiye verilerine dokunmadan sistem düzeyinde bakım sağlar. |
-| **Asistan** | `sunucu/app/asistan/` altında Adaptive Supervisor çoklu ajan grafını, HITL yazma onay akışını, oturum/mesaj geçmişini ve MCP-hazır `FinansalAracServisi` araç katmanını yönetir. | Salt-okunur analiz ile yazma taslağını ayırarak yetki izolasyonu, deterministik kuruş/TL doğruluğu ve kullanıcı onaylı kayıt güvenliği sağlar. |
+| **Asistan** | `sunucu/app/asistan/` altında Adaptive Supervisor çoklu ajan grafını, HITL yazma onay akışını, oturum/mesaj geçmişini ve paylaşılan `FinansalAracServisi` araç katmanını yönetir. | Salt-okunur analiz ile yazma taslağını ayırarak yetki izolasyonu, deterministik kuruş/TL doğruluğu ve kullanıcı onaylı kayıt güvenliği sağlar. |
+| **MCP Sunucu** | `sunucu/app/mcp_sunucu/` (`__init__.py`, `anahtarlar.py`, `kimlik.py`, `sunucu.py`) altında `bg_mcp_` PAT yönetimini (`/auth/mcp-anahtarlari`), ASGI kimlik/hız sınırlama katmanını (`McpKimlikAraKatmani`) ve Streamable HTTP `/mcp` salt-okunur sunucusunu (`McpYonetici`, `mcp==2.4.0`) barındırır. İstemcide `istemci/src/api/mcp.ts`, `istemci/src/tipler/mcp.ts` ve `ProfilSayfasi.tsx` içindeki **MCP Erişim Anahtarları (Salt-Okunur)** kartıyla yönetilir. | Harici MCP istemcilerine (Antigravity vb.) `GEMINI_API_KEY` gerektirmeden, %100 salt-okunur ve `FinansalAracServisi` ile sıfır kod tekrarlı erişim sağlar. |
 
 ## Modül işbirliği
 
@@ -94,7 +95,45 @@ flowchart TD
     CANCEL --> END
 ```
 
-> **Aşama 2 MCP hazırlık notu:** `sunucu/app/asistan/araclar.py` modülü hiçbir `langchain*` veya `langgraph*` paketi import etmez; saf Python ve Pydantic v2 şemalarıyla yazılmıştır. Bu sayede Aşama 2’de eklenecek ince bir `FastMCP` sunucusu (`sunucu/app/mcp_sunucu.py`), aynı `FinansalAracServisi` salt-okunur araçlarını kod tekrarı olmadan harici AI istemcilerine (Gemini, ChatGPT, Claude) açabilir.
+### Salt-okunur MCP sunucusu ve paylaşılan `FinansalAracServisi` akışı
+
+`sunucu/app/asistan/araclar.py` içindeki `FinansalAracServisi` hiçbir `langchain*` veya `langgraph*` paketi import etmez; saf Python ve Pydantic v2 şemalarıyla yazılmıştır. Bu sayede hem **LangGraph çoklu ajan asistanı** (`sunucu/app/asistan/graf.py`, JWT ile `/asistan/*`) hem de **salt-okunur MCP sunucusu** (`sunucu/app/mcp_sunucu/sunucu.py`, `bg_mcp_` PAT ile `/mcp`) aynı iş kurallarını ve hesaplamaları sıfır kod tekrarıyla paylaşır:
+
+```mermaid
+flowchart LR
+    subgraph Istemciler["İstemciler"]
+        WEB["Web SPA (/asistan · JWT Bearer)"]
+        EXT["Harici MCP İstemcisi (Antigravity · bg_mcp_ PAT)"]
+    end
+
+    subgraph Giris["API ve ASGI Katmanı"]
+        AS_API["/asistan/* (mevcut_kullanici)"]
+        MCP_MW["_McpYolYonlendirici (/mcp ve /mcp/ · 307'siz) → McpKimlikAraKatmani"]
+    end
+
+    subgraph Motorlar["Ajan ve Protokol Katmanı"]
+        LG["LangGraph Adaptive Supervisor (Okuma + HITL Taslak/Yürütme)"]
+        MCPS["MCPServer (mcp==2.4.0 · 8 Salt-Okunur Araç + 4 Prompt)"]
+    end
+
+    FAS["FinansalAracServisi (sunucu/app/asistan/araclar.py · Kısa Ömürlü Session)"]
+    SERV["Çekirdek Modül Servisleri (Hesap, Kategori, Rapor, Islem, Butce, Tekrarlayan)"]
+
+    WEB --> AS_API --> LG --> FAS
+    EXT --> MCP_MW --> MCPS --> FAS
+    FAS --> SERV
+```
+
+- **Modül yapısı (`sunucu/app/mcp_sunucu/`):**
+  - `anahtarlar.py`: `McpAnahtarServisi`, `bg_mcp_` + `secrets.token_urlsafe(32)` PAT üretimi, SHA-256 + `hmac.compare_digest` doğrulama, kullanıcı başına en fazla `10` anahtar (`MAKS_KULLANICI_ANAHTARI`), `60` sn kısıtlı `son_kullanilma_zamani` güncellemesi ve `/auth/mcp-anahtarlari` (`GET`, `POST`, `DELETE/{anahtar_id}`) uç noktaları.
+  - `kimlik.py`: `McpKimlikAraKatmani` ASGI ara katmanı, `mcp_kullanici_id_baglami` (`ContextVar`), IP bazlı başarısız kimlik deneme ve kullanıcı bazlı istek hız sınırlama (`mcp_kimlik_hiz_sinirlayici`, `mcp_hiz_sinirlayici`), güvenlik başlıkları ve `Cache-Control: no-store`.
+  - `sunucu.py`: `mcp_sunucu_olustur()` ve `McpYonetici` (FastAPI `yasam_dongusu` içinde `stateless_http=True`, `json_response=True`, `TransportSecuritySettings` DNS rebinding koruması); `main.py` içindeki `_McpYolYonlendirici`, `/mcp` ve `/mcp/` isteklerini `307` yönlendirmesi üretmeden doğrudan ASGI katmanına iletir.
+  - `__init__.py`: Paket dışa aktarımları (`mcp_anahtarlar_router`, `mcp_yoneticisi`, `McpKimlikAraKatmani`, `McpYonetici` vb.).
+- **İstemci yönetimi:** `istemci/src/tipler/mcp.ts` ve `istemci/src/api/mcp.ts` (`/auth/mcp-anahtarlari` istemci çağrıları) ile `ProfilSayfasi.tsx` içindeki **MCP Erişim Anahtarları (Salt-Okunur)** kartı; anahtar oluşturulduğunda ham PAT ve hazır Antigravity `mcp_config.json` bloğu yalnızca bir kez gösterilir ve panoya kopyalanabilir.
+- **8 salt-okunur araç** (tümü `ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)` ile işaretlidir; `GEMINI_API_KEY` olmadan çalışır):
+  - `hesap_bakiyelerini_getir`, `kategorileri_listele`, `aylik_ozet_getir`, `donem_karsilastir`, `islem_ara`, `tekrarlayan_islemleri_getir`, `ay_sonu_projeksiyonu`, `tasarruf_simulasyonu`.
+- **4 hazır Türkçe prompt şablonu:**
+  - `aylik-durum-ozeti`, `harcama-trendi-ve-anomali`, `ay-sonu-butce-riski`, `tasarruf-hedefi-plani`.
 
 ## Karara bağlanan davranışlar
 
@@ -107,6 +146,7 @@ flowchart TD
 | Karışık geçerlilikte satırlar | Hatalı satır bulunduğunda yükleme atomik olarak reddedilir (`422`), hiçbir satır yazılmaz. |
 | Bütçe eşikleri | Tam **%80** turuncu (`uyari`), tam **%100** kırmızı (`asim`) olacak biçimde `>=` kuralı uygulanır. |
 | Asistan HITL ve SSE akışı | Yazma eylemleri yalnızca `interrupt()` → kullanıcı **[Onayla]** kararı sonrası `eylem_yurut` ile LLM'siz yürütülür; oturumda `onay_bekliyor` kartı varken yeni mesaj `409` ile engellenir. Yanıt metni yalnızca `dogrulayici` onayından sonra SSE `metin` olaylarıyla aktarılır; `GEMINI_API_KEY` boşken sunucu normal açılır ve mesaj gönderiminde `503` döner. |
+| Salt-okunur MCP katmanı (`/mcp`) | `/mcp` ve `/mcp/` yolları yalnız `bg_mcp_` önekli PAT ile erişilen %100 salt-okunur 8 araç ve 4 prompt sunar; JWT belirteçleri `/mcp`'de, PAT belirteçleri ise REST API'de reddedilir. Ham PAT yalnız `POST /auth/mcp-anahtarlari` (`201`) yanıtında 1 kez döndürülür; `GEMINI_API_KEY` tanımlı olmadan çalışır. |
 
 ## Değerlendirme ölçütleri
 
@@ -118,5 +158,6 @@ flowchart TD
 | Bir banka dökümünün sütun veya tarih biçimi değişir. | Uyarlama İçe Aktarma’da yapılabilir. İşlem kaydetme ve toplam sorgulama kuralları aynı biçimde çalışır. |
 | Aylık özet ve bütçe harcamaları hesaplanır. | Her iki hesaplamanın veri kaynağı kaydedilmiş işlemlerdir. Bütçe eşiğini Bütçeler değerlendirir. |
 | Kullanıcı asistana harcama veya bütçe yazma sorusu yöneltir. | Tüm parasal hesaplar `*_kurus` tam sayıları ve `eslendi=False` üzerinden yapılır; yazma taslağı kullanıcı onayı olmadan veritabanına kaydedilmez. |
+| Harici MCP istemcisi `bg_mcp_` PAT ile `/mcp` araçlarını çağırır. | Yalnız kendi `kullanici_id` verisi salt-okunur sorgulanır; yazma/silme aracı sunulmaz ve her araç çıktısı `FinansalAracServisi` kuruş doğruluğuyla döner. |
 
 [ER diyagramı](er-diyagrami.md) kalıcı veri kurallarını, [kabul ölçütleri](akislar-ve-kabul-olcutleri.md) uygulama sırasını tanımlar. Her akışın API sözleşmesi ilgili modül geliştirilirken netleştirilir.
