@@ -1246,7 +1246,117 @@ a:hover {
   flex: 1;
   display: flex;
   flex-direction: column;
+  gap: 1rem;
   min-height: 0;
+}
+
+.asistan-mod-cubugu {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  padding: 0.4rem;
+  background: var(--yuzey);
+  border: 1px solid var(--kenar);
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 2px rgb(24 36 31 / 0.05);
+}
+
+.asistan-mod-sekme {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid transparent;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: var(--ikincil-metin);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.asistan-mod-sekme strong {
+  font-size: 0.94rem;
+  color: #18241f;
+}
+
+.asistan-mod-sekme span {
+  font-size: 0.79rem;
+}
+
+.asistan-mod-sekme:hover {
+  background: #f4f7f5;
+}
+
+.asistan-mod-sekme.etkin {
+  background: #effaf3;
+  border-color: #9ad1b2;
+  color: #16593f;
+}
+
+.asistan-mod-sekme.etkin strong {
+  color: #16593f;
+}
+
+.asistan-mcp-alani {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.asistan-mcp-baslik {
+  margin: 0.15rem 0 0;
+  font-size: 1.45rem;
+  line-height: 1.25;
+}
+
+.asistan-mcp-adres-kutu {
+  margin-top: 0.95rem;
+}
+
+.asistan-mcp-adimlar {
+  margin: 0.95rem 0 0;
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+  color: #2f433a;
+}
+
+.asistan-mcp-arac-izgara {
+  margin-top: 0.85rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.asistan-mcp-referans-liste {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.asistan-mcp-referans-liste li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  font-size: 0.84rem;
+}
+
+.asistan-mcp-referans-liste code {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #16593f;
+}
+
+.asistan-mcp-referans-liste span {
+  color: var(--ikincil-metin);
 }
 
 .asistan-yerlesim {
@@ -1254,8 +1364,8 @@ a:hover {
   display: grid;
   grid-template-columns: 18rem minmax(0, 1fr);
   gap: 1.25rem;
-  min-height: calc(100vh - 7.5rem);
-  max-height: calc(100vh - 7.5rem);
+  min-height: calc(100vh - 11.5rem);
+  max-height: calc(100vh - 11.5rem);
 }
 
 .asistan-kenar {
@@ -2006,6 +2116,11 @@ a:hover {
     grid-template-columns: 1fr;
     min-height: auto;
     max-height: none;
+  }
+
+  .asistan-mod-cubugu,
+  .asistan-mcp-arac-izgara {
+    grid-template-columns: 1fr;
   }
 
   .asistan-mobil-tetik {

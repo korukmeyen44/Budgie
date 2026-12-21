@@ -20,7 +20,9 @@ import {
 import { ApiHatasi } from '../api/istemci'
 import { AnalizIziPaneli } from '../bilesenler/AnalizIziPaneli'
 import { EylemOnayKarti } from '../bilesenler/EylemOnayKarti'
+import { McpAnahtarlariKarti } from '../bilesenler/McpAnahtarlariKarti'
 import { useOturum } from '../kancalar/useOturum'
+import { mcpSunucuAdresiOlustur } from '../yardimcilar/mcp'
 import type {
   AsistanMesaji,
   EylemTaslagi,
@@ -36,6 +38,36 @@ const ONERI_CIPLERI = [
 ] as const
 
 const MAKS_MESAJ_UZUNLUGU = 2000
+const ASISTAN_MODU_ANAHTARI = 'budgie_asistan_modu'
+
+type AsistanModu = 'uygulama_ai' | 'mcp'
+
+const MCP_ARACLARI = [
+  { ad: 'hesap_bakiyelerini_getir', aciklama: 'Hesaplar ve güncel kuruş bakiyeleri' },
+  { ad: 'kategorileri_listele', aciklama: 'Varsayılan ve özel gelir/gider kategorileri' },
+  { ad: 'aylik_ozet_getir', aciklama: 'Seçili ayın gelir, gider ve bütçe özeti' },
+  { ad: 'donem_karsilastir', aciklama: 'En fazla 12 aylık trend ve kategori değişimi' },
+  { ad: 'islem_ara', aciklama: 'Süzgeçli ve güvenli etiketlenmiş işlem araması' },
+  { ad: 'tekrarlayan_islemleri_getir', aciklama: 'Sabit gelir/gider kuralları özeti' },
+  { ad: 'ay_sonu_projeksiyonu', aciklama: 'Ay sonu gider ve bütçe risk tahmini' },
+  { ad: 'tasarruf_simulasyonu', aciklama: 'Birikim hedefi için kesinti simülasyonu' },
+] as const
+
+const MCP_PROMPTLARI = [
+  { ad: 'aylik-durum-ozeti', aciklama: 'Hesaplar, aylık özet ve sabit gider tablosu' },
+  { ad: 'harcama-trendi-ve-anomali', aciklama: 'Dönem karşılaştırması ve harcama sapmaları' },
+  { ad: 'ay-sonu-butce-riski', aciklama: 'Ay sonu tahmini ve bütçe aşım riski' },
+  { ad: 'tasarruf-hedefi-plani', aciklama: 'Hedef tutara göre kesinti senaryosu' },
+] as const
+
+function kayitliAsistanModuOku(): AsistanModu {
+  try {
+    const deger = window.localStorage.getItem(ASISTAN_MODU_ANAHTARI)
+    return deger === 'mcp' ? 'mcp' : 'uygulama_ai'
+  } catch {
+    return 'uygulama_ai'
+  }
+}
 
 const ZAMAN_BICIMLEYICI = new Intl.DateTimeFormat('tr-TR', {
   day: '2-digit',
@@ -130,6 +162,12 @@ export function AsistanSayfasi() {
   const [kararGonderiliyorId, setKararGonderiliyorId] = useState<number | null>(null)
 
   const [mobilPanelAcik, setMobilPanelAcik] = useState(false)
+  const [asistanModu, setAsistanModu] = useState<AsistanModu>(() =>
+    kayitliAsistanModuOku(),
+  )
+  const [adresKopyalandi, setAdresKopyalandi] = useState(false)
+  const [adresKopyaHatasi, setAdresKopyaHatasi] = useState<string | null>(null)
+  const adresKopyaZamanlayiciRef = useRef<number | null>(null)
 
   const abortRef = useRef<AbortController | null>(null)
   const mesajListesiRef = useRef<HTMLDivElement | null>(null)
@@ -180,8 +218,58 @@ export function AsistanSayfasi() {
   useEffect(() => {
     return () => {
       abortRef.current?.abort()
+      if (adresKopyaZamanlayiciRef.current !== null) {
+        window.clearTimeout(adresKopyaZamanlayiciRef.current)
+      }
     }
   }, [])
+
+  function modDegistir(yeniMod: AsistanModu) {
+    if (yeniMod === asistanModu) {
+      return
+    }
+    if (yeniMod === 'mcp' && gonderiliyor) {
+      abortRef.current?.abort()
+      abortRef.current = null
+      setGonderiliyor(false)
+      setCanliDurum(null)
+      setCanliArac(null)
+      setCanliMetin('')
+    }
+    setAsistanModu(yeniMod)
+    try {
+      window.localStorage.setItem(ASISTAN_MODU_ANAHTARI, yeniMod)
+    } catch {
+      // Depolama erişilemezse seçim yalnızca geçerli oturumda korunur.
+    }
+  }
+
+  async function mcpAdresiniKopyala() {
+    setAdresKopyaHatasi(null)
+    if (!navigator.clipboard?.writeText) {
+      setAdresKopyalandi(false)
+      setAdresKopyaHatasi(
+        'Tarayıcınız otomatik kopyalamayı desteklemiyor. Adresi seçip elle kopyalayabilirsiniz.',
+      )
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(mcpSunucuAdresiOlustur())
+      setAdresKopyalandi(true)
+      if (adresKopyaZamanlayiciRef.current !== null) {
+        window.clearTimeout(adresKopyaZamanlayiciRef.current)
+      }
+      adresKopyaZamanlayiciRef.current = window.setTimeout(() => {
+        setAdresKopyalandi(false)
+        adresKopyaZamanlayiciRef.current = null
+      }, 2000)
+    } catch {
+      setAdresKopyalandi(false)
+      setAdresKopyaHatasi(
+        'Pano erişimi reddedildi veya bu bağlantıda kullanılamıyor. Adresi seçip elle kopyalayabilirsiniz.',
+      )
+    }
+  }
 
   useEffect(() => {
     if (!belirtec) {
@@ -619,9 +707,62 @@ export function AsistanSayfasi() {
     mesajlar.length === 0 &&
     !gonderiliyor
 
+  const mcpSunucuAdresi = mcpSunucuAdresiOlustur()
+
   return (
-    <section className="asistan-sayfasi" aria-labelledby="asistan-basligi">
-      <div className="asistan-yerlesim">
+    <section
+      className="asistan-sayfasi"
+      aria-labelledby={
+        asistanModu === 'uygulama_ai' ? 'asistan-basligi' : 'asistan-mcp-basligi'
+      }
+    >
+      <div
+        className="asistan-mod-cubugu"
+        role="tablist"
+        aria-label="Asistan bağlantı modu"
+      >
+        <button
+          id="asistan-mod-ai"
+          type="button"
+          role="tab"
+          aria-selected={asistanModu === 'uygulama_ai'}
+          aria-controls="asistan-panel-ai"
+          className={
+            asistanModu === 'uygulama_ai'
+              ? 'asistan-mod-sekme etkin'
+              : 'asistan-mod-sekme'
+          }
+          onClick={() => modDegistir('uygulama_ai')}
+        >
+          <strong>Uygulama İçi AI</strong>
+          <span>Sunucu Gemini API · Sohbet ve Onaylı Yazma</span>
+        </button>
+
+        <button
+          id="asistan-mod-mcp"
+          type="button"
+          role="tab"
+          aria-selected={asistanModu === 'mcp'}
+          aria-controls="asistan-panel-mcp"
+          className={
+            asistanModu === 'mcp'
+              ? 'asistan-mod-sekme etkin'
+              : 'asistan-mod-sekme'
+          }
+          onClick={() => modDegistir('mcp')}
+        >
+          <strong>MCP (Antigravity / Gemini)</strong>
+          <span>API anahtarı gerektirmez · Salt-Okunur</span>
+        </button>
+      </div>
+
+      {asistanModu === 'uygulama_ai' ? (
+      <div
+        id="asistan-panel-ai"
+        role="tabpanel"
+        aria-labelledby="asistan-mod-ai"
+        className="asistan-yerlesim"
+      >
         <aside className="asistan-kenar" aria-label="Sohbet oturumları">
           <div className="asistan-kenar-ust">
             <button
@@ -900,6 +1041,15 @@ export function AsistanSayfasi() {
                   )}
                   {sohbetHatasi.mesaj}
                 </div>
+                {sohbetHatasi.durum === 503 && (
+                  <button
+                    type="button"
+                    className="dugme ikincil kucuk"
+                    onClick={() => modDegistir('mcp')}
+                  >
+                    MCP moduna geç
+                  </button>
+                )}
               </div>
             )}
 
@@ -946,6 +1096,96 @@ export function AsistanSayfasi() {
           </div>
         </div>
       </div>
+      ) : (
+      <div
+        id="asistan-panel-mcp"
+        role="tabpanel"
+        aria-labelledby="asistan-mod-mcp"
+        className="asistan-mcp-alani"
+      >
+        <article className="kart" aria-labelledby="asistan-mcp-basligi">
+          <p className="kucuk-etiket">Harici Yapay Zekâ Bağlantısı</p>
+          <h1 id="asistan-mcp-basligi" className="asistan-mcp-baslik">
+            MCP Bağlantı Özeti
+          </h1>
+          <p className="aciklama">
+            Kendi Gemini / Antigravity ortamınızdan Budgie sunucusuna{' '}
+            <strong>%100 salt-okunur</strong> bağlanın. Sunucu tarafında Gemini
+            API anahtarı gerekmez; hesap, işlem, bütçe ve tekrarlayan kurallar
+            üzerinde hiçbir ekleme, değiştirme veya silme yapılmaz.
+          </p>
+
+          <div className="mcp-alt-kutu asistan-mcp-adres-kutu">
+            <div className="mcp-bolum-etiket">
+              <span>MCP sunucu adresi (Streamable HTTP)</span>
+              <button
+                type="button"
+                className="dugme ikincil kucuk"
+                onClick={() => void mcpAdresiniKopyala()}
+              >
+                {adresKopyalandi ? 'Kopyalandı' : 'Adresi kopyala'}
+              </button>
+            </div>
+            <code className="mcp-kod-satir">{mcpSunucuAdresi}</code>
+            {adresKopyaHatasi && (
+              <div className="hata-mesaji" role="alert">
+                {adresKopyaHatasi}
+              </div>
+            )}
+          </div>
+
+          <ol className="asistan-mcp-adimlar">
+            <li>Aşağıdaki karttan yeni bir salt-okunur erişim anahtarı oluşturun.</li>
+            <li>
+              Hazır JSON bloğunu <code>~/.gemini/config/mcp_config.json</code>{' '}
+              dosyasına yapıştırıp Antigravity&apos;de MCP sunucularını yenileyin.
+            </li>
+            <li>
+              Antigravity veya Gemini üzerinden bakiyelerinizi, bütçelerinizi ve
+              harcama trendlerinizi doğrudan sorgulayın.
+            </li>
+          </ol>
+        </article>
+
+        <McpAnahtarlariKarti />
+
+        <article className="kart" aria-labelledby="mcp-araclar-basligi">
+          <h2 id="mcp-araclar-basligi">
+            Kullanılabilir Araçlar ({MCP_ARACLARI.length}) ve Hazır Prompt&apos;lar ({MCP_PROMPTLARI.length})
+          </h2>
+          <p className="aciklama">
+            Tüm araçlar <code>readOnlyHint: true</code> olarak işaretlidir ve
+            yalnızca anahtar sahibi kullanıcının kendi verilerine erişir.
+          </p>
+
+          <div className="asistan-mcp-arac-izgara">
+            <div className="mcp-alt-kutu">
+              <h3 className="mcp-liste-baslik">Salt-okunur araçlar</h3>
+              <ul className="asistan-mcp-referans-liste">
+                {MCP_ARACLARI.map((arac) => (
+                  <li key={arac.ad}>
+                    <code>{arac.ad}</code>
+                    <span>{arac.aciklama}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="mcp-alt-kutu">
+              <h3 className="mcp-liste-baslik">Hazır prompt şablonları</h3>
+              <ul className="asistan-mcp-referans-liste">
+                {MCP_PROMPTLARI.map((prompt) => (
+                  <li key={prompt.ad}>
+                    <code>{prompt.ad}</code>
+                    <span>{prompt.aciklama}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </article>
+      </div>
+      )}
     </section>
   )
 }
