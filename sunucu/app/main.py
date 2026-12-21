@@ -18,6 +18,7 @@ from .ice_aktarma import router as ice_aktarma_router
 from .islemler import router as islemler_router
 from .kategoriler import router as kategoriler_router
 from .kimlik import router as kimlik_router
+from .mcp_sunucu import mcp_anahtarlar_router
 from .raporlar import router as raporlar_router
 from .tekrarlayan import router as tekrarlayan_router
 from .veritabani import veritabani_oturumu, veritabanini_olustur
@@ -71,6 +72,7 @@ app.add_middleware(
 )
 
 app.include_router(kimlik_router)
+app.include_router(mcp_anahtarlar_router)
 app.include_router(hesaplar_router)
 app.include_router(ice_aktarma_router)
 app.include_router(kategoriler_router)

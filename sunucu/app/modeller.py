@@ -93,6 +93,11 @@ class Kullanici(TabanModel):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+    mcp_anahtarlari: Mapped[list["McpAnahtari"]] = relationship(
+        back_populates="kullanici",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
 
 
 class Hesap(TabanModel):
@@ -545,3 +550,37 @@ class AsistanMesaji(TabanModel):
 
     oturum: Mapped["AsistanOturumu"] = relationship(back_populates="mesajlar")
     kullanici: Mapped["Kullanici"] = relationship(back_populates="asistan_mesajlari")
+
+
+class McpAnahtari(TabanModel):
+    """Salt-okunur MCP erişimi için kullanıcıya ait kişisel erişim anahtarı (PAT)."""
+
+    __tablename__ = "mcp_anahtarlari"
+    __table_args__ = (
+        UniqueConstraint("anahtar_ozeti", name="uq_mcp_anahtarlari_anahtar_ozeti"),
+        Index("ix_mcp_anahtarlari_kullanici_id", "kullanici_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kullanici_id: Mapped[int] = mapped_column(
+        ForeignKey("kullanicilar.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    ad: Mapped[str] = mapped_column(String(80), nullable=False)
+    # Ham belirteç saklanmaz; yalnız kullanıcıya ayırt edici olarak ilk 14 karakter tutulur.
+    anahtar_oneki: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Küçük harf SHA-256 hex özeti.
+    anahtar_ozeti: Mapped[str] = mapped_column(String(64), nullable=False)
+    olusturulma_zamani: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    son_kullanilma_zamani: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True,
+        default=None,
+    )
+    son_gecerlilik_zamani: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True,
+        default=None,
+    )
+
+    kullanici: Mapped["Kullanici"] = relationship(back_populates="mcp_anahtarlari")

@@ -24,7 +24,12 @@ from app.asistan.yonlendirici import (  # noqa: E402
     checkpoint_yoneticisi_getir,
 )
 from app.ayarlar import ayarlar  # noqa: E402
-from app.guvenlik import asistan_hiz_sinirlayici, giris_hiz_sinirlayici  # noqa: E402
+from app.guvenlik import (  # noqa: E402
+    asistan_hiz_sinirlayici,
+    giris_hiz_sinirlayici,
+    mcp_hiz_sinirlayici,
+    mcp_kimlik_hiz_sinirlayici,
+)
 from app.main import app  # noqa: E402
 from app.veritabani import motor_olustur, veritabani_oturumu, veritabanini_olustur  # noqa: E402
 
@@ -72,9 +77,13 @@ def hiz_sinirlayici_sifirla() -> Iterator[None]:
     """Her testten önce ve sonra bellek içi hız sınırlayıcıları sıfırlar."""
     giris_hiz_sinirlayici.sifirla()
     asistan_hiz_sinirlayici.sifirla()
+    mcp_hiz_sinirlayici.sifirla()
+    mcp_kimlik_hiz_sinirlayici.sifirla()
     yield
     giris_hiz_sinirlayici.sifirla()
     asistan_hiz_sinirlayici.sifirla()
+    mcp_hiz_sinirlayici.sifirla()
+    mcp_kimlik_hiz_sinirlayici.sifirla()
 
 
 @pytest.fixture()

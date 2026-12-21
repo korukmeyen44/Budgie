@@ -33,6 +33,7 @@ from .modeller import (
     Islem,
     Kategori,
     Kullanici,
+    McpAnahtari,
     TekrarlayanIslem,
 )
 from .semalar import CamelModel
@@ -244,6 +245,7 @@ def hesabimi_sil(
         for tablo in (
             AsistanMesaji,
             AsistanOturumu,
+            McpAnahtari,
             Islem,
             Butce,
             TekrarlayanIslem,
