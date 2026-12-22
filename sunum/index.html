@@ -1,0 +1,1340 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Budgie — Teknik Mimari Sunumu</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="deck-shell">
+      <main class="stage" id="stage" aria-live="polite">
+        <!-- SLAYT 1: KAPAK -->
+        <section class="slide slide--cover is-active" data-title="Kapak — Budgie Teknik Mimari Sunumu">
+          <div class="cover-top">
+            <span class="brand-pill">
+              <span class="brand-dot" aria-hidden="true"></span>
+              Budgie · Kişisel Finans &amp; AI Asistan
+            </span>
+            <span class="cover-course">2026–2027 Güz Dönemi</span>
+          </div>
+
+          <div class="cover-body">
+            <span class="cover-kicker">Dönem Projesi · Teknik Mimari Sunumu</span>
+            <h1 class="cover-title">Budgie: Çoklu Hesap Takibi, Çoklu Ajan AI Asistan ve MCP Katmanı</h1>
+            <p class="cover-subtitle">
+              Birden fazla banka, nakit ve kredi hesabını tek merkezde birleştiren; modüler monolit FastAPI + React
+              mimarisi üzerine kurulu, LangGraph ve salt-okunur MCP destekli kişisel finans uygulaması.
+            </p>
+
+            <div class="cover-stats">
+              <div class="stat-card">
+                <div class="stat-value">10 Modül</div>
+                <div class="stat-label">Modüler Monolit Mimari</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-value">10 Tablo</div>
+                <div class="stat-label">+ İzole Checkpoint DB</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-value">11 Araç</div>
+                <div class="stat-label">8 Ortak + 3 HITL Taslak</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-value">159 Test</div>
+                <div class="stat-label">pytest + CI/CD Doğrulama</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="cover-footer">
+            <span>Karadeniz Teknik Üniversitesi · Fen Fakültesi, Bilgisayar Bilimleri</span>
+            <span><strong>Hazırlayan:</strong> Atagün Körükmez</span>
+          </div>
+          <aside class="speaker-notes">
+            Merhaba, bugün geliştirdiğim kişisel finans ve bütçe uygulaması Budgie’nin teknik mimarisini, veri modelini, geliştirme sürecindeki yol ayrımlarını, çoklu ajan yapay zekâ asistanını ve salt-okunur MCP katmanını aktaracağım.
+          </aside>
+        </section>
+
+        <!-- SLAYT 2: AMAÇ VE PROBLEM (1/2) -->
+        <section class="slide" data-title="Amaç ve Problem (1/2)">
+          <header class="slide-header">
+            <div>
+              <div class="slide-eyebrow">Giriş · 1 / 2</div>
+              <h2 class="slide-title">Problem: Dağınık Finansal Veri ve Manuel Takip Yükü</h2>
+              <p class="slide-lead">Farklı bankalar, standart dışı dökümler ve çift sayım riski karar almayı zorlaştırıyor.</p>
+            </div>
+            <span class="slide-tag">Neden Budgie?</span>
+          </header>
+
+          <div class="slide-body">
+            <div class="grid-2" style="flex: 1;">
+              <article class="card card--white">
+                <h3><span class="card-num">1</span>Dağınık Hesap Ekosistemi</h3>
+                <p>
+                  Kullanıcıların <strong>banka, nakit ve kredi</strong> hesapları farklı uygulamalarda tutulduğundan
+                  gerçek net nakit akışını tek bakışta görmek mümkün olmuyor.
+                </p>
+                <div class="card-visual card-visual--lg">
+                  <svg viewBox="0 0 320 84" aria-hidden="true">
+                    <rect x="20" y="18" width="76" height="48" rx="8" fill="#ffffff" stroke="#1f6f50" stroke-width="1.6"/>
+                    <rect x="20" y="29" width="76" height="8" fill="#e7f1ec"/>
+                    <text x="58" y="54" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700" fill="#17573e">Banka</text>
+                    <rect x="122" y="12" width="76" height="48" rx="8" fill="#ffffff" stroke="#1f6f50" stroke-width="1.6"/>
+                    <circle cx="160" cy="30" r="9" fill="#e7f1ec" stroke="#1f6f50" stroke-width="1.2"/>
+                    <text x="160" y="50" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700" fill="#17573e">Nakit</text>
+                    <rect x="224" y="22" width="76" height="48" rx="8" fill="#ffffff" stroke="#1f6f50" stroke-width="1.6"/>
+                    <rect x="234" y="34" width="18" height="11" rx="2" fill="#e7f1ec" stroke="#1f6f50" stroke-width="1.1"/>
+                    <text x="262" y="59" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700" fill="#17573e">Kredi</text>
+                    <line x1="98" y1="40" x2="120" y2="36" stroke="#9f2424" stroke-width="1.5" stroke-dasharray="3,3"/>
+                    <line x1="200" y1="36" x2="222" y2="44" stroke="#9f2424" stroke-width="1.5" stroke-dasharray="3,3"/>
+                    <line x1="106" y1="34" x2="112" y2="42" stroke="#9f2424" stroke-width="1.6"/>
+                    <line x1="112" y1="34" x2="106" y2="42" stroke="#9f2424" stroke-width="1.6"/>
+                    <line x1="208" y1="36" x2="214" y2="44" stroke="#9f2424" stroke-width="1.6"/>
+                    <line x1="214" y1="36" x2="208" y2="44" stroke="#9f2424" stroke-width="1.6"/>
+                  </svg>
+                </div>
+              </article>
+
+              <article class="card card--white">
+                <h3><span class="card-num">2</span>Standart Dışı Döküm Dosyaları</h3>
+                <p>
+                  Her bankanın ürettiği <strong>CSV ve Excel (.xlsx)</strong> dökümleri farklı sütun adları, tarih
+                  formatları ve tutar gösterimleri içerdiğinden elle birleştirme hataya açık.
+                </p>
+                <div class="card-visual card-visual--lg">
+                  <svg viewBox="0 0 320 84" aria-hidden="true">
+                    <path d="M44 12 H108 L124 28 V72 H44 Z" fill="#ffffff" stroke="#1f6f50" stroke-width="1.6"/>
+                    <path d="M108 12 V28 H124" fill="#e7f1ec" stroke="#1f6f50" stroke-width="1.4"/>
+                    <text x="84" y="34" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" font-weight="800" fill="#17573e">.CSV</text>
+                    <line x1="56" y1="45" x2="110" y2="45" stroke="#4f6058" stroke-width="2" stroke-linecap="round"/>
+                    <line x1="56" y1="53" x2="86" y2="53" stroke="#1f6f50" stroke-width="2" stroke-linecap="round"/>
+                    <line x1="56" y1="61" x2="100" y2="61" stroke="#d5ddd7" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M144 42 H176" stroke="#b45309" stroke-width="1.8" stroke-dasharray="4,3"/>
+                    <text x="160" y="34" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="800" fill="#b45309">≠</text>
+                    <path d="M196 12 H260 L276 28 V72 H196 Z" fill="#ffffff" stroke="#4f6058" stroke-width="1.6"/>
+                    <path d="M260 12 V28 H276" fill="#f0f4ef" stroke="#4f6058" stroke-width="1.4"/>
+                    <text x="236" y="34" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" font-weight="800" fill="#4f6058">.XLSX</text>
+                    <rect x="208" y="42" width="16" height="10" rx="2" fill="#e7f1ec" stroke="#1f6f50" stroke-width="1"/>
+                    <rect x="228" y="42" width="22" height="10" rx="2" fill="#fef3c7" stroke="#b45309" stroke-width="1"/>
+                    <rect x="254" y="42" width="12" height="10" rx="2" fill="#f0f4ef" stroke="#4f6058" stroke-width="1"/>
+                    <rect x="208" y="56" width="24" height="9" rx="2" fill="#f0f4ef" stroke="#4f6058" stroke-width="1"/>
+                    <rect x="236" y="56" width="30" height="9" rx="2" fill="#e7f1ec" stroke="#1f6f50" stroke-width="1"/>
+                  </svg>
+                </div>
+              </article>
+
+              <article class="card card--amber">
+                <h3><span class="card-num card-num--amber">3</span>Tekrarlayan Ödemelerde Çift Sayım</h3>
+                <p>
+                  Kira, fatura veya abonelik gibi düzenli kurallar banka dökümüyle birlikte sisteme girdiğinde
+                  <strong>aynı harcamanın iki kez sayılma</strong> riski oluşuyor.
+                </p>
+                <div class="card-visual card-visual--lg">
+                  <svg viewBox="0 0 320 84" aria-hidden="true">
+                    <rect x="46" y="16" width="66" height="52" rx="8" fill="#ffffff" stroke="#b45309" stroke-width="1.6"/>
+                    <rect x="46" y="16" width="66" height="15" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.2"/>
+                    <line x1="62" y1="10" x2="62" y2="20" stroke="#b45309" stroke-width="2.2" stroke-linecap="round"/>
+                    <line x1="96" y1="10" x2="96" y2="20" stroke="#b45309" stroke-width="2.2" stroke-linecap="round"/>
+                    <circle cx="64" cy="44" r="3" fill="#b45309"/>
+                    <circle cx="79" cy="44" r="3" fill="#d5ddd7"/>
+                    <circle cx="94" cy="44" r="3" fill="#d5ddd7"/>
+                    <circle cx="64" cy="56" r="3" fill="#d5ddd7"/>
+                    <circle cx="79" cy="56" r="3" fill="#b45309"/>
+                    <circle cx="94" cy="56" r="3" fill="#d5ddd7"/>
+                    <path d="M132 34 A22 22 0 1 1 130 50" fill="none" stroke="#b45309" stroke-width="2" stroke-linecap="round"/>
+                    <polygon points="128,44 134,54 123,54" fill="#b45309"/>
+                    <circle cx="152" cy="42" r="14" fill="#b45309"/>
+                    <text x="152" y="46" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11.5" font-weight="800" fill="#ffffff">×2</text>
+                    <rect x="196" y="20" width="84" height="20" rx="5" fill="#ffffff" stroke="#b45309" stroke-width="1.4"/>
+                    <line x1="206" y1="30" x2="256" y2="30" stroke="#b45309" stroke-width="2" stroke-linecap="round"/>
+                    <rect x="196" y="46" width="84" height="20" rx="5" fill="#fef3c7" stroke="#b45309" stroke-width="1.4" stroke-dasharray="3,2"/>
+                    <line x1="206" y1="56" x2="256" y2="56" stroke="#b45309" stroke-width="2" stroke-linecap="round"/>
+                  </svg>
+                </div>
+              </article>
+
+              <article class="card card--danger">
+                <h3><span class="card-num card-num--danger">4</span>Karar Destek Eksikliği</h3>
+                <p>
+                  Ham işlem satırları tek başına <em>“Ay sonunda bütçem aşar mı?”</em>, <em>“Harcama trendim nasıl?”</em>
+                  veya <em>“Ne kadar tasarruf edebilirim?”</em> sorularına doğrudan yanıt vermiyor.
+                </p>
+                <div class="card-visual card-visual--lg">
+                  <svg viewBox="0 0 320 84" aria-hidden="true">
+                    <rect x="28" y="16" width="110" height="52" rx="7" fill="#ffffff" stroke="#e7b5b5" stroke-width="1.5"/>
+                    <line x1="40" y1="29" x2="120" y2="29" stroke="#d5ddd7" stroke-width="2.4" stroke-linecap="round"/>
+                    <line x1="40" y1="41" x2="106" y2="41" stroke="#d5ddd7" stroke-width="2.4" stroke-linecap="round"/>
+                    <line x1="40" y1="53" x2="114" y2="53" stroke="#e7b5b5" stroke-width="2.4" stroke-linecap="round"/>
+                    <polyline points="154,58 178,44 202,52 228,30 248,38" fill="none" stroke="#9f2424" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <line x1="248" y1="38" x2="274" y2="26" stroke="#9f2424" stroke-width="2" stroke-dasharray="4,4"/>
+                    <circle cx="280" cy="24" r="14" fill="#9f2424"/>
+                    <text x="280" y="29" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" font-weight="800" fill="#ffffff">?</text>
+                    <line x1="154" y1="68" x2="290" y2="68" stroke="#e7b5b5" stroke-width="1.4"/>
+                  </svg>
+                </div>
+              </article>
+            </div>
+
+            <div class="card card--primary">
+              <p>
+                <strong>Temel Hedef:</strong> Tüm hesap hareketlerini güvenilir ve izlenebilir tek bir ilişkisel modelde
+                toplamak, deterministik kuruş doğruluğuyla analiz etmek ve yapay zekâ katmanını kontrollü biçimde devreye
+                sokmak.
+              </p>
+            </div>
+          </div>
+          <aside class="speaker-notes">
+            Günlük hayatta gelir ve giderlerimiz birden fazla banka hesabı, kredi kartı ve nakit arasında bölünüyor. Bankalardan alınan dökümler standart olmadığı için tabloları birleştirmek, tekrarlayan ödemeleri ayıklamak ve ileriye dönük finansal karar almak zaman alıyor. Budgie bu dört temel sorunu çözmek için tasarlandı.
+          </aside>
+        </section>
+
+        <!-- SLAYT 3: SAĞLANAN FAYDA VE ÇÖZÜM (2/2) -->
+        <section class="slide" data-title="Sağlanan Fayda ve Çözüm (2/2)">
+          <header class="slide-header">
+            <div>
+              <div class="slide-eyebrow">Giriş · 2 / 2</div>
+              <h2 class="slide-title">Çözüm: Tek Merkez, Analiz Ekranları ve AI Destekli Karar Alma</h2>
+              <p class="slide-lead">Üç entegre katmanla ham banka dökümünden güvenli ve ölçülebilir aksiyona.</p>
+            </div>
+            <span class="slide-tag">Değer Önerisi</span>
+          </header>
+
+          <div class="slide-body">
+            <div class="grid-3" style="flex: 1;">
+              <article class="card card--white">
+                <h3><span class="card-num">A</span>Tek Merkezde Hesap Toplama</h3>
+                <ul class="clean-list">
+                  <li><strong>Çoklu Profil:</strong> Nakit, banka ve kredi hesapları tek kullanıcı çatısı altında.</li>
+                  <li><strong>Akıllı Döküm Yükleme:</strong> CSV/Excel dosyalarını ayrıştırma, önizleme ve atomik kayıt.</li>
+                  <li><strong>Çakışma Koruması:</strong> <code>dosya_sha256</code>, satır parmak izi ve tekrarlayan kural eşleştirme.</li>
+                </ul>
+                <div class="card-visual">
+                  <svg viewBox="0 0 280 78" aria-hidden="true">
+                    <rect x="18" y="10" width="54" height="18" rx="5" fill="#ffffff" stroke="#4f6058" stroke-width="1.3"/>
+                    <text x="45" y="22" text-anchor="middle" font-family="system-ui, sans-serif" font-size="9" font-weight="700" fill="#4f6058">Banka</text>
+                    <rect x="18" y="31" width="54" height="18" rx="5" fill="#ffffff" stroke="#4f6058" stroke-width="1.3"/>
+                    <text x="45" y="43" text-anchor="middle" font-family="system-ui, sans-serif" font-size="9" font-weight="700" fill="#4f6058">Nakit</text>
+                    <rect x="18" y="52" width="54" height="18" rx="5" fill="#ffffff" stroke="#4f6058" stroke-width="1.3"/>
+                    <text x="45" y="64" text-anchor="middle" font-family="system-ui, sans-serif" font-size="9" font-weight="700" fill="#4f6058">Kredi</text>
+                    <path d="M72 19 C110 19, 110 39, 146 39" fill="none" stroke="#1f6f50" stroke-width="1.8"/>
+                    <path d="M72 40 H146" fill="none" stroke="#1f6f50" stroke-width="1.8"/>
+                    <path d="M72 61 C110 61, 110 39, 146 39" fill="none" stroke="#1f6f50" stroke-width="1.8"/>
+                    <circle cx="146" cy="39" r="4" fill="#1f6f50"/>
+                    <rect x="156" y="18" width="104" height="42" rx="10" fill="#1f6f50"/>
+                    <text x="208" y="37" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11.5" font-weight="800" fill="#ffffff">Budgie</text>
+                    <text x="208" y="51" text-anchor="middle" font-family="system-ui, sans-serif" font-size="8.5" font-weight="600" fill="#e7f1ec">Tek Veri Merkezi</text>
+                  </svg>
+                </div>
+              </article>
+
+              <article class="card card--white">
+                <h3><span class="card-num">B</span>Otomatik Analiz Ekranları</h3>
+                <ul class="clean-list">
+                  <li><strong>Tek-SQL Aylık Özet:</strong> Gelir, gider, net durum ve kategori kırılımı tek sorguda.</li>
+                  <li><strong>Bütçe Doluluk Çubukları:</strong> Tam <strong>%80 uyarı</strong> (turuncu) ve <strong>%100 aşım</strong> (kırmızı) eşiği.</li>
+                  <li><strong>İzlenebilir Kayıt:</strong> Eşlenen satırlar toplam dışı kalır, istendiğinde geri alınabilir.</li>
+                </ul>
+                <div class="card-visual">
+                  <svg viewBox="0 0 280 78" aria-hidden="true">
+                    <rect x="20" y="38" width="18" height="28" rx="3" fill="#e7f1ec" stroke="#1f6f50" stroke-width="1.2"/>
+                    <rect x="44" y="24" width="18" height="42" rx="3" fill="#1f6f50"/>
+                    <rect x="68" y="32" width="18" height="34" rx="3" fill="#2b8a65"/>
+                    <rect x="92" y="14" width="18" height="52" rx="3" fill="#17573e"/>
+                    <line x1="16" y1="66" x2="116" y2="66" stroke="#d5ddd7" stroke-width="1.6"/>
+                    <rect x="134" y="18" width="126" height="10" rx="5" fill="#e7f1ec"/>
+                    <rect x="134" y="18" width="68" height="10" rx="5" fill="#1f6f50"/>
+                    <rect x="134" y="36" width="126" height="10" rx="5" fill="#fef3c7"/>
+                    <rect x="134" y="36" width="101" height="10" rx="5" fill="#b45309"/>
+                    <text x="249" y="33" text-anchor="end" font-family="system-ui, sans-serif" font-size="8" font-weight="700" fill="#92400e">%80</text>
+                    <rect x="134" y="54" width="126" height="10" rx="5" fill="#fdf2f2" stroke="#e7b5b5" stroke-width="0.8"/>
+                    <rect x="134" y="54" width="126" height="10" rx="5" fill="#9f2424"/>
+                    <text x="249" y="75" text-anchor="end" font-family="system-ui, sans-serif" font-size="8" font-weight="700" fill="#9f2424">%100 Aşım</text>
+                  </svg>
+                </div>
+              </article>
+
+              <article class="card card--primary">
+                <h3><span class="card-num">C</span>AI Destekli Karar Alma</h3>
+                <ul class="clean-list">
+                  <li><strong>Uygulama İçi Asistan (<code>/asistan</code>):</strong> LangGraph çoklu ajan analizi, projeksiyon, tasarruf simülasyonu ve insan onaylı (HITL) kayıt.</li>
+                  <li><strong>Harici MCP Katmanı (<code>/mcp</code>):</strong> Antigravity gibi istemcilere %100 salt-okunur, standart protokol erişimi.</li>
+                  <li><strong>Ortak Doğruluk:</strong> LLM hesap yapmaz; tüm sayılar sunucudaki <code>*_kurus</code> verisinden gelir.</li>
+                </ul>
+                <div class="card-visual">
+                  <svg viewBox="0 0 280 78" aria-hidden="true">
+                    <rect x="20" y="21" width="90" height="36" rx="10" fill="#17573e"/>
+                    <text x="65" y="37" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" font-weight="800" fill="#ffffff">Ortak Araç</text>
+                    <text x="65" y="50" text-anchor="middle" font-family="monospace" font-size="8" fill="#e7f1ec">*_kurus</text>
+                    <path d="M110 34 C136 34, 136 20, 162 20" fill="none" stroke="#1f6f50" stroke-width="1.8"/>
+                    <path d="M110 44 C136 44, 136 58, 162 58" fill="none" stroke="#b45309" stroke-width="1.8"/>
+                    <rect x="164" y="8" width="96" height="24" rx="7" fill="#ffffff" stroke="#1f6f50" stroke-width="1.5"/>
+                    <text x="212" y="23" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#17573e">/asistan (HITL)</text>
+                    <rect x="164" y="46" width="96" height="24" rx="7" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+                    <text x="212" y="61" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#92400e">/mcp (RO)</text>
+                  </svg>
+                </div>
+              </article>
+            </div>
+
+            <div class="strip-row">
+              <div class="mini-stat">
+                <strong>Kullanıcı Rolü</strong>
+                Kendi hesap, işlem, bütçe, tekrarlayan kural, asistan ve MCP anahtarlarını yönetir.
+              </div>
+              <div class="mini-stat">
+                <strong>Yönetici Rolü (Gizlilik Öncelikli)</strong>
+                Yalnızca ortak varsayılan kategorileri ve anonim sistem özetini görür; kişisel işlemlere erişemez.
+              </div>
+              <div class="mini-stat mini-stat--amber">
+                <strong>API Anahtarsız Dayanıklılık</strong>
+                <code>GEMINI_API_KEY</code> olmasa bile tüm çekirdek web modülleri ve <code>/mcp</code> tam işlevseldir.
+              </div>
+            </div>
+          </div>
+          <aside class="speaker-notes">
+            Budgie bu problemi üç katmanda çözüyor: tüm hesapları tek yerde topluyor, tek SQL sorgusuyla hızlı analiz ekranları sunuyor ve bu veriyi hem uygulama içi çoklu ajan asistanı hem de standart MCP protokolü üzerinden yapay zekâ destekli karar alma süreçlerine açıyor. Önemli bir nokta da gizlilik: yönetici dahi kullanıcıların kişisel işlemlerini göremez.
+          </aside>
+        </section>
+
+        <!-- SLAYT 4: TEKNOLOJİ YIĞINI -->
+        <section class="slide" data-title="Teknoloji Yığını ve Katman Yapısı">
+          <header class="slide-header">
+            <div>
+              <div class="slide-eyebrow">Teknolojiler</div>
+              <h2 class="slide-title">Kullanılan Diller, Kütüphaneler ve Katman Yapısı</h2>
+              <p class="slide-lead">Güncel, tip güvenli ve sürdürülebilir API standartları tercih edildi.</p>
+            </div>
+            <span class="slide-tag">Tech Stack</span>
+          </header>
+
+          <div class="slide-body">
+            <div class="grid-4" style="flex: 1;">
+              <article class="card card--white">
+                <h3>Ön Yüz (SPA)</h3>
+                <div class="badge-row">
+                  <span class="badge">TypeScript 5.9</span>
+                  <span class="badge">React 19</span>
+                  <span class="badge">React Router 7</span>
+                  <span class="badge">Vite 8</span>
+                </div>
+                <ul class="clean-list">
+                  <li><code>react-markdown</code> + <code>remark-gfm</code> (ham HTML render kapalı)</li>
+                  <li>Context API ile oturum yönetimi (<code>OturumSaglayici</code>)</li>
+                  <li><code>EventSource</code> / SSE canlı akış ayrıştırıcısı</li>
+                  <li>ESLint 10 + <code>tsc --noEmit</code></li>
+                </ul>
+                <div class="card-visual">
+                  <svg viewBox="0 0 220 76" aria-hidden="true">
+                    <rect x="18" y="10" width="184" height="56" rx="8" fill="#ffffff" stroke="#1f6f50" stroke-width="1.5"/>
+                    <rect x="18" y="10" width="184" height="14" rx="8" fill="#e7f1ec"/>
+                    <rect x="18" y="18" width="184" height="6" fill="#e7f1ec"/>
+                    <circle cx="29" cy="17" r="2.3" fill="#9f2424"/>
+                    <circle cx="37" cy="17" r="2.3" fill="#b45309"/>
+                    <circle cx="45" cy="17" r="2.3" fill="#1f6f50"/>
+                    <rect x="28" y="31" width="46" height="27" rx="4" fill="#f0f4ef" stroke="#d5ddd7"/>
+                    <rect x="82" y="31" width="52" height="12" rx="3" fill="#e7f1ec" stroke="#1f6f50" stroke-width="0.9"/>
+                    <text x="108" y="40" text-anchor="middle" font-family="monospace" font-size="8" font-weight="700" fill="#17573e">&lt;TSX/&gt;</text>
+                    <rect x="140" y="31" width="52" height="12" rx="3" fill="#f0f4ef" stroke="#d5ddd7"/>
+                    <rect x="82" y="47" width="110" height="11" rx="3" fill="#1f6f50"/>
+                    <text x="137" y="55" text-anchor="middle" font-family="system-ui, sans-serif" font-size="7.5" font-weight="700" fill="#ffffff">React SPA · SSE</text>
+                  </svg>
+                </div>
+              </article>
+
+              <article class="card card--white">
+                <h3>Arka Yüz (API)</h3>
+                <div class="badge-row">
+                  <span class="badge">Python 3.12</span>
+                  <span class="badge">FastAPI 0.165</span>
+                  <span class="badge">SQLAlchemy 2</span>
+                  <span class="badge">Pydantic 2</span>
+                </div>
+                <ul class="clean-list">
+                  <li><code>Mapped</code> ve modern <code>select(...)</code> sorguları</li>
+                  <li><code>pydantic-settings</code> ile tipli ortam yapılandırması</li>
+                  <li><strong>PyJWT</strong> (HS256) + <strong>bcrypt</strong> şifre özeti</li>
+                  <li><code>openpyxl</code> (Excel döküm) + Uvicorn ASGI</li>
+                </ul>
+                <div class="card-visual">
+                  <svg viewBox="0 0 220 76" aria-hidden="true">
+                    <rect x="20" y="14" width="124" height="14" rx="4" fill="#1f6f50"/>
+                    <text x="82" y="24" text-anchor="middle" font-family="system-ui, sans-serif" font-size="8" font-weight="700" fill="#ffffff">REST / ASGI (FastAPI)</text>
+                    <rect x="20" y="32" width="124" height="14" rx="4" fill="#e7f1ec" stroke="#1f6f50" stroke-width="1"/>
+                    <text x="82" y="42" text-anchor="middle" font-family="system-ui, sans-serif" font-size="8" font-weight="700" fill="#17573e">ORM (SQLAlchemy 2)</text>
+                    <rect x="20" y="50" width="124" height="14" rx="4" fill="#ffffff" stroke="#4f6058" stroke-width="1"/>
+                    <text x="82" y="60" text-anchor="middle" font-family="system-ui, sans-serif" font-size="8" font-weight="700" fill="#4f6058">Auth (PyJWT + bcrypt)</text>
+                    <rect x="162" y="34" width="38" height="28" rx="6" fill="#17573e"/>
+                    <path d="M170 34 V26 A11 11 0 0 1 192 26 V34" fill="none" stroke="#17573e" stroke-width="3.2"/>
+                    <circle cx="181" cy="46" r="3.2" fill="#e7f1ec"/>
+                    <line x1="181" y1="49" x2="181" y2="55" stroke="#e7f1ec" stroke-width="2.2" stroke-linecap="round"/>
+                  </svg>
+                </div>
+              </article>
+
+              <article class="card card--amber">
+                <h3>AI &amp; MCP Katmanı</h3>
+                <div class="badge-row">
+                  <span class="badge badge--amber">LangGraph 1.3</span>
+                  <span class="badge badge--amber">mcp 2.4.0</span>
+                  <span class="badge badge--amber">OTel API</span>
+                </div>
+                <ul class="clean-list">
+                  <li><strong>Gemini Hydrogen</strong> (hızlı yönlendirme ve araç çağrıları)</li>
+                  <li><strong>Gemini Helium</strong> (derin analiz sentezi)</li>
+                  <li><code>langchain-google-genai</code> adaptörü</li>
+                  <li><code>langgraph-checkpoint-sqlite</code> izole durum kaydı</li>
+                </ul>
+                <div class="card-visual">
+                  <svg viewBox="0 0 220 76" aria-hidden="true">
+                    <rect x="14" y="16" width="66" height="24" rx="12" fill="#ffffff" stroke="#b45309" stroke-width="1.4"/>
+                    <text x="47" y="31" text-anchor="middle" font-family="system-ui, sans-serif" font-size="8" font-weight="700" fill="#92400e">Hydrogen</text>
+                    <line x1="80" y1="28" x2="108" y2="28" stroke="#b45309" stroke-width="1.8"/>
+                    <polygon points="108,24 115,28 108,32" fill="#b45309"/>
+                    <rect x="116" y="16" width="60" height="24" rx="12" fill="#b45309"/>
+                    <text x="146" y="31" text-anchor="middle" font-family="system-ui, sans-serif" font-size="8" font-weight="700" fill="#ffffff">Helium</text>
+                    <line x1="47" y1="40" x2="47" y2="56" stroke="#b45309" stroke-width="1.5" stroke-dasharray="3,2"/>
+                    <line x1="146" y1="40" x2="146" y2="56" stroke="#b45309" stroke-width="1.5" stroke-dasharray="3,2"/>
+                    <rect x="28" y="48" width="136" height="18" rx="6" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/>
+                    <text x="96" y="60" text-anchor="middle" font-family="monospace" font-size="8.2" font-weight="700" fill="#92400e">MCP Bridge · 8 RO Tool</text>
+                    <circle cx="194" cy="38" r="13" fill="#ffffff" stroke="#b45309" stroke-width="1.4"/>
+                    <circle cx="194" cy="38" r="4" fill="#b45309"/>
+                  </svg>
+                </div>
+              </article>
+
+              <article class="card card--primary">
+                <h3>Veri, Dağıtım &amp; Test</h3>
+                <div class="badge-row">
+                  <span class="badge">SQLite</span>
+                  <span class="badge">Docker Compose</span>
+                  <span class="badge">Nginx</span>
+                  <span class="badge">pytest</span>
+                </div>
+                <ul class="clean-list">
+                  <li>İki ayrı SQLite dosyası (çekirdek + checkpoint)</li>
+                  <li>Nginx ters vekil (<code>proxy_buffering off</code>)</li>
+                  <li><strong>GitHub Actions</strong> 3 aşamalı CI hattı</li>
+                  <li>159 otomatik arka uç testi</li>
+                </ul>
+                <div class="card-visual">
+                  <svg viewBox="0 0 220 76" aria-hidden="true">
+                    <ellipse cx="42" cy="22" rx="22" ry="6" fill="#e7f1ec" stroke="#1f6f50" stroke-width="1.3"/>
+                    <path d="M20 22 V52 A22 6 0 0 0 64 52 V22" fill="#ffffff" stroke="#1f6f50" stroke-width="1.3"/>
+                    <ellipse cx="42" cy="36" rx="22" ry="5" fill="none" stroke="#b9d4c6" stroke-width="1.1"/>
+                    <text x="42" y="50" text-anchor="middle" font-family="monospace" font-size="7" font-weight="700" fill="#17573e">DB ×2</text>
+                    <rect x="82" y="20" width="60" height="38" rx="6" fill="#17573e"/>
+                    <rect x="90" y="28" width="12" height="10" rx="2" fill="#e7f1ec"/>
+                    <rect x="106" y="28" width="12" height="10" rx="2" fill="#e7f1ec"/>
+                    <rect x="122" y="28" width="12" height="10" rx="2" fill="#e7f1ec"/>
+                    <text x="112" y="51" text-anchor="middle" font-family="system-ui, sans-serif" font-size="7.5" font-weight="700" fill="#ffffff">Docker</text>
+                    <circle cx="178" cy="38" r="19" fill="#1f6f50"/>
+                    <polyline points="169,39 176,46 188,31" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                    <text x="178" y="69" text-anchor="middle" font-family="system-ui, sans-serif" font-size="7.5" font-weight="700" fill="#17573e">159 OK</text>
+                  </svg>
+                </div>
+              </article>
+            </div>
+
+            <div class="strip-row-4">
+              <div class="mini-stat">
+                <strong>Ön Yüz Katmanı</strong>
+                HTML5/CSS3, TS asenkron, React bileşen, Hook ve Context.
+              </div>
+              <div class="mini-stat">
+                <strong>API &amp; Kalıcılık</strong>
+                FastAPI, React Router 7, SQLAlchemy 2 ve kısıtlar.
+              </div>
+              <div class="mini-stat">
+                <strong>Güvenlik Katmanı</strong>
+                JWT, rol/sahiplik, STRIDE, CSP ve hız sınırlama.
+              </div>
+              <div class="mini-stat">
+                <strong>Akış &amp; Dağıtım</strong>
+                SSE gerçek zamanlı akış, Docker, Nginx ve GitHub CI.
+              </div>
+            </div>
+          </div>
+          <aside class="speaker-notes">
+            Teknoloji seçiminde güncel ve tip güvenli standartlara sadık kaldık: eski db.query yerine SQLAlchemy 2 select, Pydantic 2, PyJWT + bcrypt ve react-router 7. Yapay zekâ tarafında ise hızlı yönlendirme ve araç çağrılarında Gemini Hydrogen, derin analiz sentezinde Gemini Helium modellerini LangGraph ve resmi MCP SDK ile birleştirdik.
+          </aside>
+        </section>
+
+        <!-- SLAYT 5: UÇTAN UCA ÇALIŞMA MANTIĞI -->
+        <section class="slide" data-title="Uçtan Uca Çalışma Mantığı">
+          <header class="slide-header">
+            <div>
+              <div class="slide-eyebrow">Sistem Akışı</div>
+              <h2 class="slide-title">Uçtan Uca Çalışma Mantığı: Döküm → Analiz → AI Çıktısı</h2>
+              <p class="slide-lead">Modüllerin veriyi nasıl doğruladığı, işlediği ve iki ayrı yapay zekâ kanalına nasıl aktardığı.</p>
+            </div>
+            <span class="slide-tag">Akış Diyagramı</span>
+          </header>
+
+          <div class="slide-body">
+            <div class="diagram-frame">
+              <img src="assets/uctan-uca-akis.svg" alt="Budgie uçtan uca veri ve karar akışı diyagramı" />
+            </div>
+
+            <div class="strip-row">
+              <div class="mini-stat">
+                <strong>1. Döküm &amp; Çakışma Koruması</strong>
+                Aynı dosya <code>409</code> ile reddedilir; tekrarlayan kuralla çakışan satırlar onay sonrası <code>eslendi=true</code> kaydedilir.
+              </div>
+              <div class="mini-stat">
+                <strong>2. Tek Kaynaktan Analiz</strong>
+                <code>OzetSayfasi</code> ve <code>ButcelerSayfasi</code> tüm toplamları <code>eslendi=False</code> koşuluyla tek SQL sorgusundan alır.
+              </div>
+              <div class="mini-stat">
+                <strong>3. Çift Kanallı AI Çıktısı</strong>
+                Aynı <code>FinansalAracServisi</code> hem uygulama içi <code>/asistan</code> (HITL) hem harici <code>/mcp</code> kanalını besler.
+              </div>
+            </div>
+          </div>
+          <aside class="speaker-notes">
+            Bir banka dökümü yüklendiğinde önce dosya SHA-256 ve satır parmak iziyle mükerrerlik, ardından tekrarlayan kurallarla çakışma denetlenir. Onaylanan hareketler İşlemler modülü üzerinden veritabanına yazılır, analiz ekranlarına yansır ve aynı FinansalAracServisi üzerinden hem uygulama içi asistana hem de harici MCP istemcilerine ulaşır.
+          </aside>
+        </section>
+
+        <!-- SLAYT 6: KLASÖR YAPISI -->
+        <section class="slide" data-title="Klasör Yapısı">
+          <header class="slide-header">
+            <div>
+              <div class="slide-eyebrow">Proje Organizasyonu</div>
+              <h2 class="slide-title">Klasör Yapısı ve Katmanlı Dizin Düzeni</h2>
+              <p class="slide-lead">Arka uç iş modülleri, AI/MCP alt paketleri ve ön yüz katmanları net biçimde ayrılmıştır.</p>
+            </div>
+            <span class="slide-tag">Repository</span>
+          </header>
+
+          <div class="slide-body">
+            <div class="grid-2" style="flex: 1; min-height: 0;">
+              <pre class="code-tree"><span class="dir">Budgie/</span>
+├── <span class="dir">sunucu/</span>                    <span class="cmt"># FastAPI + SQLAlchemy 2</span>
+│   ├── <span class="dir">app/</span>
+│   │   ├── main.py            <span class="cmt"># ASGI, yaşam döngüsü, middleware</span>
+│   │   ├── modeller.py        <span class="cmt"># 10 ORM tablo ve kısıtlar</span>
+│   │   ├── semalar.py         <span class="cmt"># Pydantic v2 sözleşmeleri</span>
+│   │   ├── veritabani.py      <span class="cmt"># Engine, Session, PRAGMA FK</span>
+│   │   ├── guvenlik.py        <span class="cmt"># PyJWT, bcrypt, hız sınırı</span>
+│   │   ├── ayarlar.py         <span class="cmt"># pydantic-settings</span>
+│   │   ├── kimlik.py · hesaplar.py · kategoriler.py
+│   │   ├── ice_aktarma.py · dokum_ayristirici.py
+│   │   ├── islemler.py · butceler.py · raporlar.py
+│   │   ├── tekrarlayan.py · yonetim.py · tohum.py
+│   │   ├── <span class="hl">asistan/</span>           <span class="cmt"># 9 dosya (LangGraph &amp; araçlar)</span>
+│   │   │   ├── araclar.py     <span class="cmt"># Paylaşılan FinansalAracServisi</span>
+│   │   │   ├── graf.py · llm.py · dogrulayici.py
+│   │   │   └── yonlendirici.py · depolama.py · ...
+│   │   └── <span class="hl">mcp_sunucu/</span>        <span class="cmt"># 4 dosya (Streamable HTTP)</span>
+│   │       ├── sunucu.py      <span class="cmt"># 8 salt-okunur araç + 4 prompt</span>
+│   │       └── anahtarlar.py · kimlik.py · __init__.py
+│   └── <span class="dir">tests/</span>                 <span class="cmt"># 20 test modülü (159 test)</span>
+├── docker-compose.yml         <span class="cmt"># sunucu + nginx istemci + volume</span>
+└── .github/workflows/ci.yml   <span class="cmt"># 3 aşamalı otomatik CI</span></pre>
+
+              <pre class="code-tree"><span class="dir">Budgie/</span>
+├── <span class="dir">istemci/</span>                   <span class="cmt"># React 19 + TS 5.9 + Vite 8</span>
+│   ├── nginx.conf             <span class="cmt"># /api/ proxy + buffering off</span>
+│   ├── Dockerfile
+│   └── <span class="dir">src/</span>
+│       ├── App.tsx · main.tsx · index.css
+│       ├── <span class="dir">api/</span>               <span class="cmt"># 12 tipli API istemcisi</span>
+│       │   └── istemci.ts · asistan.ts · mcp.ts · ...
+│       ├── <span class="dir">baglam/</span>            <span class="cmt"># OturumSaglayici (Context)</span>
+│       ├── <span class="dir">kancalar/</span>          <span class="cmt"># useOturum</span>
+│       ├── <span class="dir">bilesenler/</span>        <span class="cmt"># 6 ortak bileşen</span>
+│       │   ├── KorumaliRota.tsx · UygulamaYerlesimi.tsx
+│       │   ├── ButceCubugu.tsx · <span class="hl">AnalizIziPaneli.tsx</span>
+│       │   └── <span class="hl">EylemOnayKarti.tsx</span> · <span class="hl">McpAnahtarlariKarti.tsx</span>
+│       ├── <span class="dir">sayfalar/</span>          <span class="cmt"># 12 rota bileşeni</span>
+│       │   ├── OzetSayfasi · Hesaplar · DokumYukleme
+│       │   ├── Islemler · Butceler · Tekrarlayan
+│       │   └── <span class="hl">AsistanSayfasi</span> · <span class="hl">ProfilSayfasi</span> · Yonetim
+│       ├── <span class="dir">tipler/</span>            <span class="cmt"># TS alan modelleri</span>
+│       └── <span class="dir">yardimcilar/</span>       <span class="cmt"># Biçimlendirme &amp; tarih</span>
+├── <span class="dir">docs/</span>                      <span class="cmt"># Mimari, ER, STRIDE tehdit modeli</span>
+└── <span class="dir">sunum/</span>                     <span class="cmt"># Çevrimdışı HTML + 5 SVG diyagram</span></pre>
+            </div>
+          </div>
+          <aside class="speaker-notes">
+            Depo kökte sunucu, istemci ve docs olarak ayrılıyor. Arka uçta her iş alanı kendi dosyasında; yapay zekâ asistanı app/asistan altında 9 dosyada, MCP sunucusu ise app/mcp_sunucu altında 4 dosyada izole edildi. Ön yüzde de API çağrıları, sayfalar, ortak bileşenler ve tipler temiz bir klasör düzeni izliyor.
+          </aside>
+        </section>
+
+        <!-- SLAYT 7: SİSTEM MİMARİSİ -->
+        <section class="slide" data-title="Sistem Mimarisi ve Dağıtım">
+          <header class="slide-header">
+            <div>
+              <div class="slide-eyebrow">Mimari</div>
+              <h2 class="slide-title">Katmanlı Sistem Mimarisi ve Dağıtım Topolojisi</h2>
+              <p class="slide-lead">Nginx ters vekilden izole SQLite dosyalarına ve opsiyonel Gemini API’ye uzanan 5 katman.</p>
+            </div>
+            <span class="slide-tag">Sistem Şeması</span>
+          </header>
+
+          <div class="slide-body">
+            <div class="diagram-frame">
+              <img src="assets/sistem-mimarisi.svg" alt="Budgie 5 katmanlı sistem mimarisi diyagramı" />
+            </div>
+
+            <div class="strip-row">
+              <div class="mini-stat">
+                <strong>Tamponsuz Akış (Nginx)</strong>
+                <code>/api/asistan/</code> (SSE) ve <code>/api/mcp</code> yollarında <code>proxy_buffering off</code> ile anlık iletim.
+              </div>
+              <div class="mini-stat">
+                <strong>307’siz Yönlendirme</strong>
+                <code>_McpYolYonlendirici</code>, <code>/mcp</code> ve <code>/mcp/</code> isteklerini doğrudan MCP ASGI katmanına geçirir.
+              </div>
+              <div class="mini-stat">
+                <strong>İzole Kalıcılık</strong>
+                Çekirdek veriler <code>budgie.db</code>, LangGraph durumları ayrı <code>budgie_asistan_checkpoint.db</code> içinde tutulur.
+              </div>
+            </div>
+          </div>
+          <aside class="speaker-notes">
+            Tüm trafik Docker ortamında Nginx ters vekilinden geçer. SSE ve Streamable HTTP akışlarının tamponlanmaması için proxy_buffering off yapılandırılmıştır. FastAPI tarafında middleware sırası özellikle korunur: CORS en dış katmandır, _McpYolYonlendirici 307 yönlendirmesi üretmeden MCP trafiğini ayırır ve güvenlik başlıkları tüm yanıtlara eklenir.
+          </aside>
+        </section>
+
+        <!-- SLAYT 8: MODÜLER MONOLİT VE 10 MODÜL -->
+        <section class="slide" data-title="Modüler Monolit Tercihi ve Modüller">
+          <header class="slide-header">
+            <div>
+              <div class="slide-eyebrow">Mimari Karar</div>
+              <h2 class="slide-title">Neden Modüler Monolit? 10 Modülün Sorumluluk Haritası</h2>
+              <p class="slide-lead">Mikroservis karmaşıklığı olmadan net sınırlar, tek sahiplik ve ACID işlem garantisi.</p>
+            </div>
+            <span class="slide-tag">Modüler Monolit</span>
+          </header>
+
+          <div class="slide-body">
+            <div class="grid-2-wide">
+              <div class="card card--primary">
+                <h3>Neden Mikroservis Değil?</h3>
+                <ul class="clean-list">
+                  <li><strong>ACID Tutarlılık:</strong> Döküm yükleme, çakışma eşleştirme ve hesap silme tek ilişkisel transaction içinde güvenle yürür.</li>
+                  <li><strong>Sıfır Ağ Gecikmesi:</strong> Modüller HTTP yerine tanımlı Python servis arayüzleriyle haberleşir.</li>
+                  <li><strong>Yalın Operasyon:</strong> Tek backend konteyneri, tek sağlık kontrolü ve düşük bakım maliyeti.</li>
+                  <li><strong>Geleceğe Hazır:</strong> Her modül yalnız kendi tablosunu yazar; ileride <code>asistan</code> veya <code>mcp_sunucu</code> kolayca ayrılabilir.</li>
+                </ul>
+                <div class="mini-stat" style="margin-top: auto; background: #ffffff;">
+                  <strong>Tek Sahiplik Kuralı</strong>
+                  İçe Aktarma sahipliği <em>Hesaplar</em>’dan doğrular, satırı <em>İşlemler</em>’e yazdırır. Banka Excel formatı değişirse yalnız ayrıştırıcı güncellenir.
+                </div>
+              </div>
+
+              <div class="module-grid">
+                <div class="module-item">
+                  <h4>1. Kimlik (<code>kimlik.py</code>)</h4>
+                  <p>Kayıt, giriş, PyJWT oturum, hız sınırı ve <code>DELETE /auth/ben</code> temizliği.</p>
+                </div>
+                <div class="module-item">
+                  <h4>2. Hesaplar (<code>hesaplar.py</code>)</h4>
+                  <p>Nakit, banka ve kredi profilleri, sahiplik doğrulaması ve güncel bakiye hesabı.</p>
+                </div>
+                <div class="module-item">
+                  <h4>3. Kategoriler (<code>kategoriler.py</code>)</h4>
+                  <p>Varsayılan + kişisel kategoriler, erişim/tür doğrulaması ve <code>casefold</code> tekilliği.</p>
+                </div>
+                <div class="module-item">
+                  <h4>4. İçe Aktarma (<code>ice_aktarma.py</code>)</h4>
+                  <p>CSV/Excel ayrıştırma, <code>dosya_sha256</code>, parmak izi ve çakışma önizlemesi.</p>
+                </div>
+                <div class="module-item">
+                  <h4>5. İşlemler (<code>islemler.py</code>)</h4>
+                  <p>Elle/döküm/otomatik kayıtların tek doğrulama sahibi ve CSV dışa aktarma.</p>
+                </div>
+                <div class="module-item">
+                  <h4>6. Bütçeler (<code>butceler.py</code>)</h4>
+                  <p>Aylık gider limitleri, bileşik tekillik ve <code>%80 / %100</code> eşik değerlendirmesi.</p>
+                </div>
+                <div class="module-item">
+                  <h4>7. Tekrarlayan (<code>tekrarlayan.py</code>)</h4>
+                  <p>Aylık otomatik üretim (<code>savepoint + UNIQUE</code>) ve dönem çakışma engeli.</p>
+                </div>
+                <div class="module-item">
+                  <h4>8. Yönetim (<code>yonetim.py</code>)</h4>
+                  <p>Yalnız <code>yonetici</code> rolü için varsayılan kategori ve anonim sistem özeti.</p>
+                </div>
+                <div class="module-item module-item--amber">
+                  <h4>9. Asistan (<code>app/asistan/</code>)</h4>
+                  <p>LangGraph çoklu ajan grafı, HITL onay akışı, oturumlar ve ortak araç katmanı.</p>
+                </div>
+                <div class="module-item module-item--amber">
+                  <h4>10. MCP Sunucu (<code>app/mcp_sunucu/</code>)</h4>
+                  <p><code>bg_mcp_</code> PAT yönetimi, ASGI kimlik/hız sınırı ve salt-okunur <code>/mcp</code> sunucu.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <aside class="speaker-notes">
+            Küçük ölçekli bir ekip ve akademik dönem projesi için mikroservis yerine modüler monolit tercih ettik. Böylece dağıtık işlem karmaşıklığına girmeden ACID güvencesi aldık, ama kod içinde her modülün sınırlarını keskin tuttuk. Örneğin İçe Aktarma doğrudan veritabanına işlem yazmaz; Hesaplar'dan sahiplik doğrular ve İşlemler servisini çağırır.
+          </aside>
+        </section>
+
+        <!-- SLAYT 9: VERİTABANI ER DİYAGRAMI -->
+        <section class="slide" data-title="Veritabanı ER Diyagramı">
+          <header class="slide-header">
+            <div>
+              <div class="slide-eyebrow">Veri Modeli</div>
+              <h2 class="slide-title">Veritabanı ER Diyagramı (10 Tablo + İzole Checkpoint DB)</h2>
+              <p class="slide-lead">Sahiplik, tutar ve tekillik kuralları uygulama koduna ek olarak doğrudan veritabanında zorlanır.</p>
+            </div>
+            <span class="slide-tag">ER Diyagramı</span>
+          </header>
+
+          <div class="slide-body">
+            <div class="diagram-frame">
+              <img src="assets/er-diyagrami.svg" alt="Budgie veritabanı ER diyagramı: 10 tablo ve izole checkpoint veritabanı" />
+            </div>
+
+            <div class="strip-row-4">
+              <div class="mini-stat">
+                <strong>Bileşik FK ile Sahiplik</strong>
+                <code>(hesap_id, kullanici_id)</code> bağı, başka kullanıcının hesabına işlem yazılmasını DB düzeyinde önler.
+              </div>
+              <div class="mini-stat">
+                <strong>Tam Sayı Kuruş</strong>
+                Parasal alanlar <code>INTEGER</code> (<code>*_kurus</code>) ve <code>CHECK &gt; 0</code>; kayan nokta hatası sıfır.
+              </div>
+              <div class="mini-stat">
+                <strong>Eşzamanlılık Kısıtları</strong>
+                <code>uq_butceler_kullanici_kategori_ay</code> ve <code>uq_islemler_tekrarlayan_ay</code> çift kaydı engeller.
+              </div>
+              <div class="mini-stat">
+                <strong>Silme Politikaları</strong>
+                Kategori kullanımdaysa <code>RESTRICT</code> (<code>409</code>); tekrarlayan kural silinirse <code>SET NULL</code>.
+              </div>
+            </div>
+          </div>
+          <aside class="speaker-notes">
+            Ana veritabanımız budgie.db içinde 10 ilişkisel tablo yer alıyor. Veri bütünlüğünü yalnız Python koduna bırakmadık: bileşik yabancı anahtarlarla sahipliği, CHECK ve UNIQUE kısıtlarıyla pozitif kuruş tutarlarını ve aylık bütçe tekilliğini doğrudan SQLite düzeyinde garanti ettik. LangGraph'ın iç şeması ise kilit çakışmalarını önlemek için ayrı budgie_asistan_checkpoint.db dosyasında tutulur.
+          </aside>
+        </section>
+
+        <!-- SLAYT 10: ÇOKLU AJAN FİNANSAL ASİSTAN -->
+        <section class="slide" data-title="Çoklu Ajan AI Asistan (LangGraph & HITL)">
+          <header class="slide-header">
+            <div>
+              <div class="slide-eyebrow">Yapay Zekâ Mimarisi</div>
+              <h2 class="slide-title">Adaptive Supervisor Çoklu Ajan Grafı ve HITL Onay Akışı</h2>
+              <p class="slide-lead">Basit sorular hızlı yoldan; derin analizler paralel uzmanlarla; yazma eylemleri ise insan onayıyla yürütülür.</p>
+            </div>
+            <span class="slide-tag slide-tag--amber">Gemini Hydrogen &amp; Helium</span>
+          </header>
+
+          <div class="slide-body">
+            <div class="diagram-frame">
+              <img src="assets/langgraph-akis.svg" alt="LangGraph Adaptive Supervisor çoklu ajan akışı ve HITL onay diyagramı" />
+            </div>
+
+            <div class="strip-row-4">
+              <div class="mini-stat">
+                <strong>Model Rol Ayrımı</strong>
+                Yönlendirme ve araç döngüleri <strong>Gemini Hydrogen</strong>; derin analiz sentezi <strong>Gemini Helium</strong>.
+              </div>
+              <div class="mini-stat">
+                <strong>Paralel Fan-Out</strong>
+                <code>harcama_analisti</code> ve <code>butce_planlayici</code> ayrı kısa ömürlü SQLite oturumlarıyla paralel çalışır.
+              </div>
+              <div class="mini-stat mini-stat--amber">
+                <strong>HITL Yazma Güvenliği</strong>
+                <code>interrupt()</code> ile kullanıcı <em>[Onayla]</em> demeden yazma olmaz; kayıt LLM’siz deterministik yürütülür.
+              </div>
+              <div class="mini-stat">
+                <strong>SSE &amp; Analiz İzi</strong>
+                Yanıt yalnız <code>dogrulayici</code> onayından sonra SSE ile akar; kullanılan araçlar <code>AnalizIziPaneli</code>’nde görünür.
+              </div>
+            </div>
+          </div>
+          <aside class="speaker-notes">
+            Asistanda tek bir büyük ajan yerine Adaptive Supervisor mimarisi kurduk. Yönlendirici Gemini Hydrogen ile soruyu dört yoldan birine ayırır: kapsam dışı, hızlı sorgu, paralel fan-out ile derin analiz veya eylem. Derin analizde harcama ve bütçe uzmanlarının bulgularını Gemini Helium sentezler. Yazma eylemlerinde ise LLM asla doğrudan veritabanına yazmaz; interrupt() ile kullanıcıdan arayüzde onay alınır ve kayıt deterministik servisle tamamlanır.
+          </aside>
+        </section>
+
+        <!-- SLAYT 11: MCP KATMANI MİMARİSİ -->
+        <section class="slide" data-title="MCP Katmanı Mimarisi">
+          <header class="slide-header">
+            <div>
+              <div class="slide-eyebrow">Standart Protokol Entegrasyonu</div>
+              <h2 class="slide-title">Salt-Okunur MCP Katmanı (<code>/mcp</code>) ve Sıfır Kod Tekrarı</h2>
+              <p class="slide-lead">Harici AI istemcileri için güvenli, API anahtarından bağımsız Streamable HTTP sunucusu.</p>
+            </div>
+            <span class="slide-tag slide-tag--amber">mcp == 2.4.0</span>
+          </header>
+
+          <div class="slide-body">
+            <div class="diagram-frame">
+              <img src="assets/mcp-mimarisi.svg" alt="Budgie salt-okunur MCP katmanı ve paylaşılan FinansalAracServisi mimarisi" />
+            </div>
+
+            <div class="strip-row-4">
+              <div class="mini-stat">
+                <strong>PAT Yaşam Döngüsü</strong>
+                <code>bg_mcp_</code> + 256-bit rastgele anahtar; kullanıcı başına maks. <strong>10 anahtar</strong>, yalnız oluşturmada 1 kez gösterilir.
+              </div>
+              <div class="mini-stat">
+                <strong>Özet &amp; Sabit Süre</strong>
+                DB’de yalnız SHA-256 özeti ve 14 karakterlik önek tutulur; doğrulama <code>hmac.compare_digest</code> ile yapılır.
+              </div>
+              <div class="mini-stat mini-stat--amber">
+                <strong>Kesin Kimlik Ayrımı</strong>
+                JWT <code>/mcp</code>’de, PAT ise REST API’de <code>401</code> ile reddedilir. Her istek <code>ContextVar</code> ile izole edilir.
+              </div>
+              <div class="mini-stat">
+                <strong>Sıfır LLM Bağımlılığı</strong>
+                <code>GEMINI_API_KEY</code> tanımlı olmasa bile tüm MCP araçları doğrudan SQLite ve Python hesaplamalarıyla çalışır.
+              </div>
+            </div>
+          </div>
+          <aside class="speaker-notes">
+            MCP katmanını mevcut FinansalAracServisi üzerine oturttuk. Bu servis hiçbir LangChain veya LangGraph paketi import etmediği için sıfır kod tekrarıyla hem uygulama içi asistana hem de Antigravity gibi harici MCP istemcilerine hizmet veriyor. Profil ekranından üretilen bg_mcp_ anahtarları SHA-256 özeti olarak saklanır ve araç yüzeyi %100 salt-okunurdur.
+          </aside>
+        </section>
+
+        <!-- SLAYT 12: MCP VE AI İÇİN GELİŞTİRİLEN ARAÇLAR (TOOLS) -->
+        <section class="slide" data-title="MCP ve AI Araçları (Tools)">
+          <header class="slide-header">
+            <div>
+              <div class="slide-eyebrow">Araç Kataloğu</div>
+              <h2 class="slide-title">MCP ve AI Asistan İçin Geliştirilen Araçlar ve Prompt’lar</h2>
+              <p class="slide-lead"><code>FinansalAracServisi</code> içinde 8 ortak okuma/simülasyon aracı, 3 HITL taslak aracı ve 4 hazır Türkçe prompt.</p>
+            </div>
+            <span class="slide-tag">11 Araç · 4 Prompt</span>
+          </header>
+
+          <div class="slide-body">
+            <div class="grid-2-tools">
+              <!-- Sol: 8 Ortak Salt-Okunur Araç -->
+              <section class="card card--primary">
+                <h3>8 Ortak Salt-Okunur Araç <span class="badge">AI Asistan + MCP</span></h3>
+                <p style="font-size: 0.79rem; color: var(--muted);">
+                  MCP tarafında tamamı <code>readOnlyHint=True</code>, <code>destructiveHint=False</code>,
+                  <code>idempotentHint=True</code> ile işaretlidir.
+                </p>
+                <div class="tool-list">
+                  <div class="tool-item"><code>hesap_bakiyelerini_getir</code><span>Hesap listesi, türler ve güncel bakiyeleri (kuruş/TL) döner.</span></div>
+                  <div class="tool-item"><code>kategorileri_listele</code><span>Erişilebilir varsayılan ve özel gelir/gider kategorilerini listeler.</span></div>
+                  <div class="tool-item"><code>aylik_ozet_getir</code><span>Belirli ayın gelir, gider, net durum ve bütçe doluluğunu getirir.</span></div>
+                  <div class="tool-item"><code>donem_karsilastir</code><span>İki ay/dönem arası kategori bazlı fark ve yüzde değişim hesaplar.</span></div>
+                  <div class="tool-item"><code>islem_ara</code><span>Tarih, kategori, hesap ve anahtar kelimeye göre arar (<code>&lt;kullanici_verisi&gt;</code> korumalı).</span></div>
+                  <div class="tool-item"><code>tekrarlayan_islemleri_getir</code><span>Aktif düzenli gelir/gider kurallarını ve aylık yükü özetler.</span></div>
+                  <div class="tool-item"><code>ay_sonu_projeksiyonu</code><span>Tam ay ortalaması + üretilmemiş tekrarlayan kurallarla ay sonu tahmini üretir.</span></div>
+                  <div class="tool-item"><code>tasarruf_simulasyonu</code><span>Hedef tutar ve kesinti oranına göre ulaşma süresi senaryosu çıkarır.</span></div>
+                </div>
+              </section>
+
+              <!-- Sağ: 3 HITL Taslak + 4 MCP Prompt -->
+              <div style="display: flex; flex-direction: column; gap: 12px;">
+                <section class="card card--amber">
+                  <h3>3 HITL Yazma Taslağı Aracı <span class="badge badge--amber">Yalnız /asistan</span></h3>
+                  <p style="font-size: 0.79rem; color: #78350f;">
+                    Veritabanına <strong>yazmaz</strong>; doğrulanmış taslak üretir. MCP’ye kesinlikle açılmaz.
+                  </p>
+                  <div class="tool-list">
+                    <div class="tool-item"><code>islem_ekleme_taslagi_hazirla</code><span>Hesap, kategori, tutar ve tarih doğrulanmış işlem taslağı.</span></div>
+                    <div class="tool-item"><code>butce_taslagi_hazirla</code><span>Çakışma ve sınır denetimli aylık bütçe taslağı.</span></div>
+                    <div class="tool-item"><code>tekrarlayan_islem_taslagi_hazirla</code><span>Dönem çakışma kontrollü tekrarlayan kural taslağı.</span></div>
+                  </div>
+                  <div class="mini-stat" style="background: #ffffff; border-color: #f59e0b; padding: 7px 10px;">
+                    <strong>→ <code>eylem_yurut(taslak)</code> (LLM’siz Deterministik Yürütücü)</strong>
+                    Yalnız kullanıcı arayüzde <em>[Onayla]</em> dedikten sonra ilgili servisi çağırıp kaydeder.
+                  </div>
+                </section>
+
+                <section class="card card--white" style="flex: 1;">
+                  <h3>4 Hazır Türkçe MCP Prompt Şablonu <span class="badge badge--neutral">MCP</span></h3>
+                  <div class="tool-list">
+                    <div class="tool-item"><code>aylik-durum-ozeti</code><span>Seçili ayın gelir/gider dengesi ve bütçe durumunu özetler.</span></div>
+                    <div class="tool-item"><code>harcama-trendi-ve-anomali</code><span>Dönem karşılaştırmasıyla sıradışı harcama artışlarını tarar.</span></div>
+                    <div class="tool-item"><code>ay-sonu-butce-riski</code><span>Projeksiyon üzerinden aşım riski taşıyan kategorileri raporlar.</span></div>
+                    <div class="tool-item"><code>tasarruf-hedefi-plani</code><span>Hedef tutara ulaşmak için somut kategori kesinti planı önerir.</span></div>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+          <aside class="speaker-notes">
+            Bu slaytta geliştirdiğimiz tüm AI ve MCP araçlarını bir arada görüyoruz. Soldaki 8 araç tamamen salt-okunur veya simülasyon amaçlıdır ve hem LangGraph asistanı hem de MCP sunucusu tarafından ortak kullanılır. Sağ üstteki 3 taslak aracı ise yalnızca uygulama içi asistan tarafından çağrılabilir ve asla doğrudan yazma yapmaz; gerçek kayıt kullanıcı onayından sonra LLM'siz eylem_yurut fonksiyonuyla tamamlanır. Ayrıca MCP istemcileri için 4 hazır Türkçe prompt şablonu sunduk.
+          </aside>
+        </section>
+
+        <!-- SLAYT 13: GÜVENLİK SERTLEŞTİRME (STRIDE) -->
+        <section class="slide" data-title="Güvenlik Sertleştirme (STRIDE)">
+          <header class="slide-header">
+            <div>
+              <div class="slide-eyebrow">Güvenlik &amp; Gizlilik</div>
+              <h2 class="slide-title">STRIDE Tehdit Modeli ve Çok Katmanlı Savunma</h2>
+              <p class="slide-lead">Klasik web açıkları ile LLM/MCP kaynaklı yeni tehdit vektörleri birlikte ele alındı.</p>
+            </div>
+            <span class="slide-tag slide-tag--danger">STRIDE</span>
+          </header>
+
+          <div class="slide-body">
+            <div class="grid-3" style="flex: 1;">
+              <article class="card card--white">
+                <h3><span class="card-num">S</span>Spoofing (Kimliğe Bürünme)</h3>
+                <ul class="clean-list">
+                  <li>PyJWT HS256 imza ve süre doğrulaması; <code>bcrypt</code> parola özeti.</li>
+                  <li>Kayıt rolü sunucuda daima <code>"kullanici"</code> atanır.</li>
+                  <li>256-bit <code>bg_mcp_</code> PAT + <code>hmac.compare_digest</code>.</li>
+                </ul>
+                <div class="card-visual card-visual--sm">
+                  <svg viewBox="0 0 240 48" aria-hidden="true">
+                    <path d="M98 8 L118 14 V26 C118 35 109 41 98 44 C87 41 78 35 78 26 V14 Z" fill="#e7f1ec" stroke="#1f6f50" stroke-width="1.6"/>
+                    <polyline points="90,25 96,31 107,19" fill="none" stroke="#1f6f50" stroke-width="2.2" stroke-linecap="round"/>
+                    <circle cx="144" cy="26" r="7" fill="#ffffff" stroke="#1f6f50" stroke-width="1.8"/>
+                    <line x1="151" y1="26" x2="174" y2="26" stroke="#1f6f50" stroke-width="2.2" stroke-linecap="round"/>
+                    <line x1="166" y1="26" x2="166" y2="33" stroke="#1f6f50" stroke-width="2"/>
+                    <line x1="172" y1="26" x2="172" y2="31" stroke="#1f6f50" stroke-width="2"/>
+                  </svg>
+                </div>
+              </article>
+
+              <article class="card card--white">
+                <h3><span class="card-num">T</span>Tampering (Veri Bozma)</h3>
+                <ul class="clean-list">
+                  <li>Bileşik FK + Pydantic <code>StrictInt</code> + SQLite <code>CHECK</code>.</li>
+                  <li>CSV dışa aktarmada formül enjeksiyonu (<code>=,+,-,@</code>) önleme.</li>
+                  <li>DNS rebinding engeli (<code>MCP_IZINLI_HOSTLAR</code>).</li>
+                </ul>
+                <div class="card-visual card-visual--sm">
+                  <svg viewBox="0 0 240 48" aria-hidden="true">
+                    <rect x="66" y="10" width="66" height="28" rx="6" fill="#e7f1ec" stroke="#1f6f50" stroke-width="1.5"/>
+                    <text x="99" y="28" text-anchor="middle" font-family="monospace" font-size="9" font-weight="700" fill="#17573e">CHECK &gt; 0</text>
+                    <rect x="148" y="18" width="26" height="20" rx="4" fill="#17573e"/>
+                    <path d="M153 18 V13 A8 8 0 0 1 169 13 V18" fill="none" stroke="#17573e" stroke-width="2.2"/>
+                    <circle cx="161" cy="27" r="2.2" fill="#e7f1ec"/>
+                  </svg>
+                </div>
+              </article>
+
+              <article class="card card--white">
+                <h3><span class="card-num">R</span>Repudiation (İnkâr)</h3>
+                <ul class="clean-list">
+                  <li>Her döküm <code>dosya_sha256</code> ve UTC zamanıyla kaydedilir.</li>
+                  <li>Asistan taslakları, onay durumu ve analiz izi DB’de tutulur.</li>
+                  <li>Yapılandırılmış <code>app.mcp_sunucu</code> olay günlükleri.</li>
+                </ul>
+                <div class="card-visual card-visual--sm">
+                  <svg viewBox="0 0 240 48" aria-hidden="true">
+                    <line x1="36" y1="26" x2="204" y2="26" stroke="#1f6f50" stroke-width="2"/>
+                    <circle cx="56" cy="26" r="6" fill="#1f6f50"/>
+                    <circle cx="120" cy="26" r="6" fill="#ffffff" stroke="#1f6f50" stroke-width="2"/>
+                    <circle cx="184" cy="26" r="6" fill="#17573e"/>
+                    <text x="56" y="42" text-anchor="middle" font-family="monospace" font-size="7.5" font-weight="700" fill="#4f6058">SHA-256</text>
+                    <text x="120" y="14" text-anchor="middle" font-family="monospace" font-size="7.5" font-weight="700" fill="#17573e">UTC Log</text>
+                    <text x="184" y="42" text-anchor="middle" font-family="monospace" font-size="7.5" font-weight="700" fill="#4f6058">Audit</text>
+                  </svg>
+                </div>
+              </article>
+
+              <article class="card card--danger">
+                <h3><span class="card-num card-num--danger">I</span>Information Disclosure</h3>
+                <ul class="clean-list">
+                  <li>Başkasına ait her kaynakta istisnasız <code>404</code> (IDOR engeli).</li>
+                  <li>Yönetici rolü kişisel işlemleri göremez (gizlilik).</li>
+                  <li>CSP, <code>X-Frame-Options: DENY</code>, <code>no-store</code>, loglarda PAT maskeleme.</li>
+                </ul>
+                <div class="card-visual card-visual--sm">
+                  <svg viewBox="0 0 240 48" aria-hidden="true">
+                    <rect x="40" y="15" width="96" height="18" rx="5" fill="#fdf2f2" stroke="#e7b5b5" stroke-width="1.3"/>
+                    <line x1="50" y1="24" x2="124" y2="24" stroke="#9f2424" stroke-width="5" stroke-dasharray="10,5" stroke-linecap="round" opacity="0.45"/>
+                    <rect x="148" y="12" width="54" height="24" rx="12" fill="#9f2424"/>
+                    <text x="175" y="28" text-anchor="middle" font-family="monospace" font-size="10.5" font-weight="800" fill="#ffffff">404</text>
+                  </svg>
+                </div>
+              </article>
+
+              <article class="card card--amber">
+                <h3><span class="card-num card-num--amber">D</span>Denial of Service</h3>
+                <ul class="clean-list">
+                  <li>5 MB döküm sınırı, <code>boyut &lt;= 100</code> sayfalama.</li>
+                  <li>Kayan pencere hız sınırı (<code>429 + Retry-After</code>): giriş <code>10/dk</code>, asistan <code>15/dk</code>, MCP kimlik <code>20/dk</code> · istek <code>60/dk</code>.</li>
+                  <li>Oturum kilidi (<code>409</code>), adım limiti ve 60 sn zaman aşımı.</li>
+                </ul>
+                <div class="card-visual card-visual--sm">
+                  <svg viewBox="0 0 240 48" aria-hidden="true">
+                    <path d="M58 36 A28 28 0 0 1 114 36" fill="none" stroke="#fef3c7" stroke-width="6"/>
+                    <path d="M58 36 A28 28 0 0 1 106 17" fill="none" stroke="#b45309" stroke-width="6" stroke-linecap="round"/>
+                    <line x1="86" y1="36" x2="104" y2="20" stroke="#92400e" stroke-width="2.2" stroke-linecap="round"/>
+                    <circle cx="86" cy="36" r="3" fill="#92400e"/>
+                    <rect x="136" y="12" width="54" height="24" rx="12" fill="#b45309"/>
+                    <text x="163" y="28" text-anchor="middle" font-family="monospace" font-size="10.5" font-weight="800" fill="#ffffff">429</text>
+                  </svg>
+                </div>
+              </article>
+
+              <article class="card card--primary">
+                <h3><span class="card-num">E</span>Elevation of Privilege</h3>
+                <ul class="clean-list">
+                  <li><code>rol_gerektir("yonetici")</code> ile kesin <code>403</code> ayrımı.</li>
+                  <li><code>Islem.aciklama</code> metinleri <code>&lt;kullanici_verisi&gt;</code> ayraçlarıyla sarılır (<strong>Indirect Prompt Injection</strong>).</li>
+                  <li><code>react-markdown</code> ham HTML kapalı (XSS engeli).</li>
+                </ul>
+                <div class="card-visual card-visual--sm">
+                  <svg viewBox="0 0 240 48" aria-hidden="true">
+                    <rect x="34" y="12" width="106" height="24" rx="6" fill="#ffffff" stroke="#1f6f50" stroke-width="1.5"/>
+                    <text x="87" y="28" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#17573e">&lt;veri&gt;...&lt;/veri&gt;</text>
+                    <line x1="154" y1="8" x2="154" y2="40" stroke="#9f2424" stroke-width="2.5" stroke-dasharray="4,3"/>
+                    <rect x="166" y="12" width="44" height="24" rx="12" fill="#17573e"/>
+                    <text x="188" y="28" text-anchor="middle" font-family="monospace" font-size="10" font-weight="800" fill="#ffffff">403</text>
+                  </svg>
+                </div>
+              </article>
+            </div>
+
+            <div class="mini-stat">
+              <strong>İki Veritabanlı Hesap Silme Hijyeni (<code>DELETE /auth/ben</code>):</strong>
+              Önce <code>budgie_asistan_checkpoint.db</code> içindeki <code>thread_id</code> kayıtları temizlenir; başarılı olursa
+              tek transaction içinde <code>budgie.db</code>’deki tüm kullanıcı verileri ve MCP anahtarları silinir.
+            </div>
+          </div>
+          <aside class="speaker-notes">
+            Güvenliği STRIDE modeliyle sistematik olarak tasarladık. Klasik hız sınırlama, IDOR 404 koruması ve CSV formül korumasına ek olarak yapay zekâ tarafında banka açıklamalarını kullanici_verisi etiketleriyle sararak indirect prompt injection saldırılarına karşı savunma kurduk. Loglarda bg_mcp_ anahtarları otomatik maskelenir.
+          </aside>
+        </section>
+
+        <!-- SLAYT 14: GELİŞTİRME ADIMLARI VE YOL AYRIMLARI -->
+        <section class="slide" data-title="Geliştirme Adımları ve Yol Ayrımları">
+          <header class="slide-header">
+            <div>
+              <div class="slide-eyebrow">Mühendislik Süreci</div>
+              <h2 class="slide-title">5 Fazlı Geliştirme Adımları ve Kritik Yol Ayrımları</h2>
+              <p class="slide-lead">Her aşamada alınan bilinçli tasarım kararları ve değerlendirilen alternatifler.</p>
+            </div>
+            <span class="slide-tag">ADR / Kararlar</span>
+          </header>
+
+          <div class="slide-body">
+            <div class="timeline">
+              <div class="phase-box">
+                <div class="phase-num">Faz 1</div>
+                <h4>Çekirdek Altyapı</h4>
+                <p>ER modeli, SQLAlchemy 2 şemaları, venv/Vite kurulumu ve ilk testler.</p>
+              </div>
+              <div class="phase-box">
+                <div class="phase-num">Faz 2</div>
+                <h4>Temel Modüller</h4>
+                <p>Kimlik, hesap, döküm yükleme, işlemler, özet, bütçe ve yönetim paneli.</p>
+              </div>
+              <div class="phase-box">
+                <div class="phase-num">Faz 3 · E1–E5</div>
+                <h4>Sertleştirme &amp; CI</h4>
+                <p>STRIDE güvenlik, Docker/Nginx/CI, tek-SQL rapor, CSV ve tekrarlayan kurallar.</p>
+              </div>
+              <div class="phase-box phase-box--amber">
+                <div class="phase-num">Faz 4 · AI</div>
+                <h4>Çoklu Ajan Asistan</h4>
+                <p>LangGraph grafı, Hydrogen/Helium, HITL onay kartları ve SSE akışı.</p>
+              </div>
+              <div class="phase-box phase-box--amber">
+                <div class="phase-num">Faz 5 · MCP</div>
+                <h4>Salt-Okunur MCP</h4>
+                <p><code>bg_mcp_</code> PAT yönetimi, 8 araç + 4 prompt ve mod anahtarlı arayüz.</p>
+              </div>
+            </div>
+
+            <table class="decision-table">
+              <thead>
+                <tr>
+                  <th style="width: 24%;">Yol Ayrımı</th>
+                  <th style="width: 24%;">Elenen Alternatif</th>
+                  <th style="width: 24%;">Verilen Karar</th>
+                  <th>Gerekçe</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Parasal Veri Tipi</strong></td>
+                  <td><code>float</code> / ondalıklı TL</td>
+                  <td><strong>Tam sayı <code>*_kurus</code></strong></td>
+                  <td>Kayan nokta yuvarlama hatalarını tamamen ortadan kaldırmak.</td>
+                </tr>
+                <tr>
+                  <td><strong>Uygulama Mimarisi</strong></td>
+                  <td>Mikroservisler</td>
+                  <td><strong>Modüler Monolit</strong></td>
+                  <td>ACID işlem tutarlılığı, düşük operasyon yükü ve hızlı geliştirme.</td>
+                </tr>
+                <tr>
+                  <td><strong>Döküm ↔ Tekrarlayan Çakışması</strong></td>
+                  <td>Çakışan satırı silmek</td>
+                  <td><strong><code>eslendi=true</code> bayrağı</strong></td>
+                  <td>Denetim izini koruyup toplamlardan hariç tutmak; sonradan geri alınabilirlik.</td>
+                </tr>
+                <tr>
+                  <td><strong>LangGraph Durum Deposu</strong></td>
+                  <td>Aynı <code>budgie.db</code></td>
+                  <td><strong>Ayrı <code>checkpoint.db</code></strong></td>
+                  <td>İç şemayı finansal tablolardan ayırmak ve SQLite yazma kilidini azaltmak.</td>
+                </tr>
+                <tr>
+                  <td><strong>MCP Yetki Kapsamı</strong></td>
+                  <td>Yazma/silme izni vermek</td>
+                  <td><strong>%100 Salt-Okunur + Ortak Servis</strong></td>
+                  <td>Harici ajanların kontrolsüz veri değiştirmesini önlemek ve sıfır kod tekrarı.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <aside class="speaker-notes">
+            Projeyi beş fazda adım adım büyüttük. Geliştirme boyunca beş kritik yol ayrımıyla karşılaştık: float yerine tam sayı kuruş, mikroservis yerine modüler monolit, çakışan döküm satırını silmek yerine eslendi bayrağıyla işaretlemek, LangGraph checkpoint'lerini ayrı SQLite dosyasına almak ve MCP katmanını tamamen salt-okunur tutmak.
+          </aside>
+        </section>
+
+        <!-- SLAYT 15: TEST, KISITLAR VE DOCKER / CI -->
+        <section class="slide" data-title="Test, Kısıtlar ve Docker / CI">
+          <header class="slide-header">
+            <div>
+              <div class="slide-eyebrow">Kalite Güvencesi &amp; Dağıtım</div>
+              <h2 class="slide-title">Test Kapsamı, Canlı LLM Kısıtı ve Docker / CI Hattı</h2>
+              <p class="slide-lead">Çekirdek sistem 159 otomatik testle doğrulandı; canlı LLM testlerindeki kota kısıtı şeffafça belgelendi.</p>
+            </div>
+            <span class="slide-tag">159 Test · CI/CD</span>
+          </header>
+
+          <div class="slide-body">
+            <div class="grid-3" style="flex: 1;">
+              <article class="card card--white">
+                <h3><span class="card-num">1</span>Arka Uç Test Paketi (<code>pytest</code>)</h3>
+                <ul class="clean-list">
+                  <li><strong>Toplam 159 test</strong> (20 test dosyası).</li>
+                  <li>Yetki ayrımı (<code>401 / 403</code>) ve IDOR (<code>404</code>) doğrulamaları.</li>
+                  <li>Çakışma ve kısıt testleri (<code>409 / 422</code>, tek-SQL, <code>UNIQUE</code>).</li>
+                  <li>STRIDE güvenlik, CSV formül, tekrarlayan ve <code>mcp</code> testleri.</li>
+                  <li>Asistan araç, graf ve API katmanları çevrimdışı/mock testlerle kapsandı.</li>
+                </ul>
+                <div class="card-visual">
+                  <svg viewBox="0 0 260 72" aria-hidden="true">
+                    <rect x="20" y="20" width="160" height="14" rx="7" fill="#e7f1ec"/>
+                    <rect x="20" y="20" width="160" height="14" rx="7" fill="#1f6f50"/>
+                    <text x="100" y="50" text-anchor="middle" font-family="monospace" font-size="10" font-weight="700" fill="#17573e">20 dosya · 159 geçti</text>
+                    <circle cx="216" cy="34" r="20" fill="#1f6f50"/>
+                    <polyline points="207,35 214,42 226,27" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+              </article>
+
+              <article class="card card--amber">
+                <h3><span class="card-num card-num--amber">!</span>Bilinen Kısıt: Canlı LLM Testleri</h3>
+                <p>
+                  <strong>Gemini API kredilerinin hızlı tükenmesi nedeniyle</strong> canlı LLM entegrasyon testleri
+                  sınırlı sayıda çalıştırılabildi.
+                </p>
+                <ul class="clean-list">
+                  <li>Günlük CI çalıştırmalarında canlı LLM çağrıları varsayılan olarak atlanır (<code>-m "not canli_llm"</code>).</li>
+                  <li><strong>Telafi stratejisi:</strong> İş mantığı, yönlendirme akışı, HITL onay kapısı ve sayısal doğrulama tamamen çevrimdışı/sahte model yanıtlarıyla test edildi.</li>
+                  <li>Ayrıca <code>/mcp</code> katmanı sıfır Gemini kredisiyle uçtan uca test edilebildi.</li>
+                </ul>
+                <div class="card-visual">
+                  <svg viewBox="0 0 260 72" aria-hidden="true">
+                    <rect x="24" y="20" width="90" height="22" rx="5" fill="#ffffff" stroke="#b45309" stroke-width="1.6"/>
+                    <rect x="29" y="25" width="22" height="12" rx="2" fill="#b45309"/>
+                    <rect x="114" y="27" width="6" height="8" rx="1.5" fill="#b45309"/>
+                    <text x="72" y="57" text-anchor="middle" font-family="system-ui, sans-serif" font-size="9" font-weight="700" fill="#92400e">Düşük API Kota</text>
+                    <path d="M188 14 L216 21 V36 C216 48 203 55 188 59 C173 55 160 48 160 36 V21 Z" fill="#fef3c7" stroke="#b45309" stroke-width="1.6"/>
+                    <text x="188" y="40" text-anchor="middle" font-family="monospace" font-size="9" font-weight="800" fill="#92400e">MOCK</text>
+                  </svg>
+                </div>
+              </article>
+
+              <article class="card card--primary">
+                <h3><span class="card-num">3</span>Ön Yüz &amp; Dağıtım (CI/CD)</h3>
+                <ul class="clean-list">
+                  <li><strong>Ön yüz kontrolleri:</strong> <code>npm run typecheck</code> (<code>tsc</code>), ESLint 10 ve Vite 8 derlemesi.</li>
+                  <li><strong>Docker Compose:</strong> <code>sunucu</code> (healthcheck) + Nginx <code>istemci</code> + kalıcı <code>budgie_veri</code> volume.</li>
+                  <li><strong>GitHub Actions:</strong> Her <code>push</code> / <code>PR</code>’da 3 paralel iş: <code>sunucu</code>, <code>istemci</code>, <code>docker</code>.</li>
+                </ul>
+                <div class="card-visual">
+                  <svg viewBox="0 0 260 72" aria-hidden="true">
+                    <rect x="12" y="22" width="68" height="28" rx="7" fill="#ffffff" stroke="#1f6f50" stroke-width="1.5"/>
+                    <text x="46" y="40" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="700" fill="#17573e">sunucu</text>
+                    <line x1="80" y1="36" x2="96" y2="36" stroke="#1f6f50" stroke-width="1.8"/>
+                    <rect x="96" y="22" width="68" height="28" rx="7" fill="#ffffff" stroke="#1f6f50" stroke-width="1.5"/>
+                    <text x="130" y="40" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="700" fill="#17573e">istemci</text>
+                    <line x1="164" y1="36" x2="180" y2="36" stroke="#1f6f50" stroke-width="1.8"/>
+                    <rect x="180" y="22" width="68" height="28" rx="7" fill="#17573e"/>
+                    <text x="214" y="40" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="700" fill="#ffffff">docker</text>
+                    <circle cx="76" cy="22" r="7" fill="#1f6f50"/>
+                    <polyline points="73,22 75,25 79,19" fill="none" stroke="#ffffff" stroke-width="1.6"/>
+                    <circle cx="160" cy="22" r="7" fill="#1f6f50"/>
+                    <polyline points="157,22 159,25 163,19" fill="none" stroke="#ffffff" stroke-width="1.6"/>
+                    <circle cx="244" cy="22" r="7" fill="#1f6f50"/>
+                    <polyline points="241,22 243,25 247,19" fill="none" stroke="#ffffff" stroke-width="1.6"/>
+                  </svg>
+                </div>
+              </article>
+            </div>
+
+            <div class="card card--white" style="padding: 12px 16px;">
+              <div class="strip-row" style="gap: 12px;">
+                <div class="mini-stat" style="background: #f9fbf9;">
+                  <strong>CI İşi 1 · sunucu</strong>
+                  Python 3.12 kurulumu → bağımlılıklar → <code>pytest -v</code> (159 test).
+                </div>
+                <div class="mini-stat" style="background: #f9fbf9;">
+                  <strong>CI İşi 2 · istemci</strong>
+                  Node.js 24 → <code>npm ci</code> → <code>typecheck</code> + <code>lint</code> + <code>build</code>.
+                </div>
+                <div class="mini-stat" style="background: #f9fbf9;">
+                  <strong>CI İşi 3 · docker</strong>
+                  <code>docker compose config -q</code> + tam imaj derleme doğrulaması.
+                </div>
+              </div>
+            </div>
+          </div>
+          <aside class="speaker-notes">
+            Kalite tarafında 159 otomatik pytest testimiz bulunuyor; yetki, çakışma, güvenlik, MCP ve asistan araç/graf mantığını çevrimdışı doğruluyoruz. Şeffaflık adına özellikle belirtmek isterim ki Gemini API kredileri hızlı tükendiği için canlı LLM testleri sınırlı kaldı; bu yüzden canlı çağrıları CI dışında tutup iş mantığını sahte model yanıtlarıyla test ettik. MCP katmanı ise hiçbir LLM anahtarı gerektirmediği için tam olarak test edilebildi.
+          </aside>
+        </section>
+
+        <!-- SLAYT 16: CANLI DEMO VE KAPANIŞ -->
+        <section class="slide" data-title="Canlı Demo Akışı ve Kapanış">
+          <header class="slide-header">
+            <div>
+              <div class="slide-eyebrow">Sonuç &amp; Gösterim</div>
+              <h2 class="slide-title">Canlı Demo Senaryosu ve Kapanış</h2>
+              <p class="slide-lead">Dört kısa adımda banka dökümünden analiz ekranlarına, HITL asistana ve harici MCP sorgusuna.</p>
+            </div>
+            <span class="slide-tag">Canlı Demo</span>
+          </header>
+
+          <div class="slide-body">
+            <div class="demo-steps" style="flex: 1;">
+              <article class="demo-card">
+                <span class="demo-step-badge">1</span>
+                <h3>Giriş &amp; Döküm Aktarma</h3>
+                <p>JWT ile giriş, banka profiline CSV/Excel dökümü yükleme ve tekrarlayan kural çakışma eşleştirme (<code>eslendi=true</code>).</p>
+                <div class="card-visual card-visual--sm">
+                  <svg viewBox="0 0 200 50" aria-hidden="true">
+                    <path d="M52 10 H86 L96 20 V42 H52 Z" fill="#ffffff" stroke="#1f6f50" stroke-width="1.5"/>
+                    <line x1="74" y1="34" x2="74" y2="21" stroke="#1f6f50" stroke-width="2" stroke-linecap="round"/>
+                    <polyline points="68,26 74,20 80,26" fill="none" stroke="#1f6f50" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M108 26 H128" stroke="#1f6f50" stroke-width="1.8" stroke-dasharray="3,2"/>
+                    <circle cx="144" cy="26" r="11" fill="#e7f1ec" stroke="#1f6f50" stroke-width="1.4"/>
+                    <polyline points="139,26 143,30 150,22" fill="none" stroke="#1f6f50" stroke-width="2" stroke-linecap="round"/>
+                  </svg>
+                </div>
+              </article>
+
+              <article class="demo-card">
+                <span class="demo-step-badge">2</span>
+                <h3>Analiz Ekranları</h3>
+                <p>Tek-SQL Aylık Özet raporu, kategori dağılımı ve <code>%80 / %100</code> eşikli bütçe doluluk çubukları.</p>
+                <div class="card-visual card-visual--sm">
+                  <svg viewBox="0 0 200 50" aria-hidden="true">
+                    <rect x="44" y="24" width="16" height="18" rx="3" fill="#e7f1ec" stroke="#1f6f50" stroke-width="1.2"/>
+                    <rect x="66" y="14" width="16" height="28" rx="3" fill="#1f6f50"/>
+                    <rect x="88" y="20" width="16" height="22" rx="3" fill="#b45309"/>
+                    <rect x="114" y="18" width="44" height="8" rx="4" fill="#fef3c7"/>
+                    <rect x="114" y="18" width="35" height="8" rx="4" fill="#b45309"/>
+                    <rect x="114" y="32" width="44" height="8" rx="4" fill="#9f2424"/>
+                  </svg>
+                </div>
+              </article>
+
+              <article class="demo-card">
+                <span class="demo-step-badge">3</span>
+                <h3>AI Asistan (HITL)</h3>
+                <p><code>/asistan</code> üzerinde derin harcama analizi, canlı SSE akışı, Analiz İzi ve kullanıcı onaylı bütçe/işlem taslağı.</p>
+                <div class="card-visual card-visual--sm">
+                  <svg viewBox="0 0 200 50" aria-hidden="true">
+                    <rect x="34" y="10" width="84" height="26" rx="8" fill="#ffffff" stroke="#1f6f50" stroke-width="1.5"/>
+                    <line x1="46" y1="20" x2="104" y2="20" stroke="#1f6f50" stroke-width="2" stroke-linecap="round"/>
+                    <line x1="46" y1="28" x2="86" y2="28" stroke="#b9d4c6" stroke-width="2" stroke-linecap="round"/>
+                    <rect x="128" y="16" width="44" height="22" rx="11" fill="#1f6f50"/>
+                    <polyline points="143,27 148,32 157,22" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+                  </svg>
+                </div>
+              </article>
+
+              <article class="demo-card">
+                <span class="demo-step-badge">4</span>
+                <h3>Profil PAT &amp; MCP</h3>
+                <p><code>/profil</code> üzerinden <code>bg_mcp_</code> anahtarı üretme ve harici istemciden salt-okunur araç çağrısı.</p>
+                <div class="card-visual card-visual--sm">
+                  <svg viewBox="0 0 200 50" aria-hidden="true">
+                    <circle cx="58" cy="25" r="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.8"/>
+                    <line x1="66" y1="25" x2="96" y2="25" stroke="#b45309" stroke-width="2.2" stroke-linecap="round"/>
+                    <line x1="88" y1="25" x2="88" y2="33" stroke="#b45309" stroke-width="2"/>
+                    <line x1="104" y1="25" x2="122" y2="25" stroke="#1f6f50" stroke-width="1.8" stroke-dasharray="3,2"/>
+                    <rect x="124" y="13" width="48" height="24" rx="7" fill="#b45309"/>
+                    <text x="148" y="29" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="800" fill="#ffffff">MCP</text>
+                  </svg>
+                </div>
+              </article>
+            </div>
+
+            <div class="grid-3">
+              <div class="mini-stat">
+                <strong>Yerel Arayüz (Vite)</strong>
+                <code>http://localhost:5173</code>
+              </div>
+              <div class="mini-stat">
+                <strong>API Belgeleri (Swagger)</strong>
+                <code>http://localhost:8000/docs</code>
+              </div>
+              <div class="mini-stat">
+                <strong>Docker Dağıtımı (Nginx)</strong>
+                <code>http://localhost:8080</code>
+              </div>
+            </div>
+
+            <div class="qa-banner">
+              <div>
+                <h2>Dinlediğiniz için teşekkürler!</h2>
+                <p>Mimari, veri modeli, güvenlik kararları, çoklu ajan akışı veya MCP katmanı hakkında sorularınızı alabilirim.</p>
+              </div>
+              <div style="text-align: right; font-size: 0.9rem; color: #e7f1ec;">
+                <strong>Budgie</strong><br />
+                Hazırlayan: Atagün Körükmez<br />
+                KTÜ Bilgisayar Bilimleri
+              </div>
+            </div>
+          </div>
+          <aside class="speaker-notes">
+            Canlı demo sırasında sırasıyla giriş ve banka dökümü yükleme, analiz ekranları, uygulama içi çoklu ajan asistan ve son olarak Profilim ekranından MCP anahtarı üretip harici istemciden salt-okunur sorgu çalıştırma adımlarını göstereceğim. Dinlediğiniz için teşekkür ederim, sorularınızı alabilirim.
+          </aside>
+        </section>
+      </main>
+    </div>
+
+    <!-- Konuşmacı Notları Çekmecesi -->
+    <section class="notes-drawer" id="notesDrawer" aria-label="Konuşmacı notları">
+      <div class="notes-header">
+        <span>Konuşmacı Notları</span>
+        <button type="button" class="ctrl-btn" id="notesCloseBtn" style="padding: 3px 9px; font-size: 0.74rem;">Kapat (Esc)</button>
+      </div>
+      <p class="notes-body" id="notesText"></p>
+    </section>
+
+    <!-- Slayt Haritası Modalı -->
+    <div class="modal" id="overviewModal" role="dialog" aria-modal="true" aria-label="Slayt haritası">
+      <div class="modal-panel">
+        <div class="modal-head">
+          <h2>Slayt Haritası (16 Slayt)</h2>
+          <button type="button" class="ctrl-btn" id="overviewCloseBtn">Kapat (Esc)</button>
+        </div>
+        <div class="overview-grid" id="overviewGrid"></div>
+      </div>
+    </div>
+
+    <!-- Diyagram Büyütme Lightbox -->
+    <div class="modal" id="lightboxModal" role="dialog" aria-modal="true" aria-label="Büyütülmüş diyagram">
+      <div class="lightbox-panel">
+        <div class="modal-head">
+          <h2 id="lightboxTitle">Diyagram Görünümü</h2>
+          <button type="button" class="ctrl-btn" id="lightboxCloseBtn">Kapat (Esc)</button>
+        </div>
+        <div class="lightbox-img-wrap">
+          <img id="lightboxImg" src="" alt="" />
+        </div>
+      </div>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>

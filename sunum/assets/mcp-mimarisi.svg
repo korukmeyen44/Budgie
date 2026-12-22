@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 440" width="1120" height="440" role="img" aria-label="Budgie salt-okunur MCP katmanı ve paylaşılan FinansalAracServisi mimarisi">
+  <defs>
+    <style>
+      .bg { fill: #f9fbf9; }
+      .title { font: 700 14.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #18241f; }
+      .sub { font: 500 11.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #4f6058; }
+      .bt { font: 700 12.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #18241f; }
+      .bw { font: 700 12.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #ffffff; }
+      .bs { font: 500 10.8px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #4f6058; }
+      .bsw { font: 500 10.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #fef3c7; }
+      .mono { font: 600 10.5px 'Cascadia Code', Consolas, monospace; fill: #17573e; }
+      .chip { font: 700 10.5px system-ui, sans-serif; fill: #17573e; }
+      .chip-a { font: 700 10.5px system-ui, sans-serif; fill: #92400e; }
+      .chip-r { font: 700 10.5px system-ui, sans-serif; fill: #9f2424; }
+    </style>
+    <filter id="ms" x="-5%" y="-5%" width="110%" height="114%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#18241f" flood-opacity="0.06"/>
+    </filter>
+    <marker id="ma" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#1f6f50"/>
+    </marker>
+    <marker id="mb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#b45309"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="1120" height="440" rx="16" stroke="#d5ddd7" stroke-width="1.5"/>
+  <text class="title" x="28" y="32">Salt-Okunur MCP Katmanı (/mcp) ve Paylaşılan FinansalAracServisi</text>
+  <text class="sub" x="28" y="50">JWT ve bg_mcp_ PAT birbirinden kesin biçimde ayrılır; sıfır LangChain bağımlılıklı araç katmanı sayesinde iki kanal aynı iş kurallarını paylaşır.</text>
+
+  <!-- UST HAT: WEB SPA / ASISTAN -->
+  <rect x="24" y="74" width="1072" height="98" rx="12" fill="#f5f7f4" stroke="#d5ddd7"/>
+  <text x="40" y="94" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700" fill="#4f6058">UYGULAMA İÇİ KANAL (JWT OTURUM)</text>
+
+  <g filter="url(#ms)">
+    <rect x="40" y="106" width="210" height="52" rx="9" fill="#ffffff" stroke="#1f6f50" stroke-width="1.5"/>
+    <text class="bt" x="145" y="128" text-anchor="middle">Web SPA (/asistan)</text>
+    <text class="bs" x="145" y="145" text-anchor="middle">Authorization: Bearer &lt;JWT&gt;</text>
+  </g>
+  <line x1="250" y1="132" x2="294" y2="132" stroke="#1f6f50" stroke-width="2" marker-end="url(#ma)"/>
+
+  <g filter="url(#ms)">
+    <rect x="296" y="106" width="210" height="52" rx="9" fill="#ffffff" stroke="#1f6f50" stroke-width="1.5"/>
+    <text class="bt" x="401" y="128" text-anchor="middle">/asistan/* Router</text>
+    <text class="bs" x="401" y="145" text-anchor="middle">mevcut_kullanici (PAT → 401)</text>
+  </g>
+  <line x1="506" y1="132" x2="550" y2="132" stroke="#1f6f50" stroke-width="2" marker-end="url(#ma)"/>
+
+  <g filter="url(#ms)">
+    <rect x="552" y="106" width="260" height="52" rx="9" fill="#e7f1ec" stroke="#1f6f50" stroke-width="1.6"/>
+    <text class="bt" x="682" y="128" text-anchor="middle">LangGraph Adaptive Supervisor</text>
+    <text class="bs" x="682" y="145" text-anchor="middle">8 Okuma + 3 HITL Taslak Aracı</text>
+  </g>
+
+  <!-- Ayrim bandi -->
+  <rect x="40" y="182" width="1040" height="24" rx="12" fill="#fdf2f2" stroke="#e7b5b5"/>
+  <text class="chip-r" x="560" y="198" text-anchor="middle">KESİN KİMLİK İZOLASYONU: JWT belirteçleri /mcp’de reddedilir (401)  ·  bg_mcp_ PAT belirteçleri REST API’de reddedilir (401)</text>
+
+  <!-- ALT HAT: MCP KANALI -->
+  <rect x="24" y="216" width="1072" height="122" rx="12" fill="#fef3c7" fill-opacity="0.45" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="40" y="236" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700" fill="#92400e">HARİCİ MCP KANALI (STREAMABLE HTTP · %100 SALT-OKUNUR)</text>
+
+  <g filter="url(#ms)">
+    <rect x="40" y="248" width="184" height="74" rx="9" fill="#ffffff" stroke="#b45309" stroke-width="1.6"/>
+    <text class="bt" x="132" y="272" text-anchor="middle">Harici İstemci</text>
+    <text class="bs" x="132" y="290" text-anchor="middle">Antigravity vb.</text>
+    <text class="chip-a" x="132" y="308" text-anchor="middle">Bearer bg_mcp_...</text>
+  </g>
+  <line x1="224" y1="285" x2="254" y2="285" stroke="#b45309" stroke-width="2" marker-end="url(#mb)"/>
+
+  <g filter="url(#ms)">
+    <rect x="256" y="248" width="150" height="74" rx="9" fill="#ffffff" stroke="#b45309" stroke-width="1.5"/>
+    <text class="bt" x="331" y="271" text-anchor="middle">_McpYol</text>
+    <text class="bt" x="331" y="287" text-anchor="middle">Yonlendirici</text>
+    <text class="bs" x="331" y="307" text-anchor="middle">/mcp &amp; /mcp/ (307’siz)</text>
+  </g>
+  <line x1="406" y1="285" x2="436" y2="285" stroke="#b45309" stroke-width="2" marker-end="url(#mb)"/>
+
+  <g filter="url(#ms)">
+    <rect x="438" y="248" width="218" height="74" rx="9" fill="#ffffff" stroke="#b45309" stroke-width="1.8"/>
+    <text class="bt" x="547" y="268" text-anchor="middle">McpKimlikAraKatmani</text>
+    <text class="bs" x="547" y="285" text-anchor="middle">• SHA-256 + hmac.compare_digest</text>
+    <text class="bs" x="547" y="300" text-anchor="middle">• ContextVar (kullanici_id)</text>
+    <text class="bs" x="547" y="315" text-anchor="middle">• Çift hız sınırı (20 / 60 req/dk)</text>
+  </g>
+  <line x1="656" y1="285" x2="686" y2="285" stroke="#b45309" stroke-width="2" marker-end="url(#mb)"/>
+
+  <g filter="url(#ms)">
+    <rect x="688" y="248" width="212" height="74" rx="9" fill="#b45309"/>
+    <text class="bw" x="794" y="270" text-anchor="middle">MCPServer (mcp==2.4.0)</text>
+    <text class="bsw" x="794" y="288" text-anchor="middle">stateless_http=True · DNS koruması</text>
+    <text class="bsw" x="794" y="306" text-anchor="middle">8 Salt-Okunur Araç + 4 Prompt</text>
+  </g>
+
+  <!-- Baglanti -> Ortak FinansalAracServisi -->
+  <path d="M 812 132 L 998 132 L 998 348" fill="none" stroke="#1f6f50" stroke-width="2.2" marker-end="url(#ma)"/>
+  <path d="M 900 285 L 952 285 L 952 348" fill="none" stroke="#b45309" stroke-width="2.2" marker-end="url(#mb)"/>
+
+  <!-- ORTAK CEKIRDEK -->
+  <g filter="url(#ms)">
+    <rect x="24" y="352" width="1072" height="68" rx="12" fill="#e7f1ec" stroke="#1f6f50" stroke-width="2"/>
+  </g>
+  <text class="mono" x="44" y="380" font-size="13">FinansalAracServisi</text>
+  <text class="bs" x="44" y="400">sunucu/app/asistan/araclar.py · Sıfır langchain*/langgraph* bağımlılığı · Kısa ömürlü Session</text>
+
+  <line x1="590" y1="386" x2="636" y2="386" stroke="#1f6f50" stroke-width="2" marker-end="url(#ma)"/>
+  <rect x="640" y="366" width="246" height="40" rx="8" fill="#ffffff" stroke="#b9d4c6"/>
+  <text class="bt" x="763" y="384" text-anchor="middle">Çekirdek Servisler → budgie.db</text>
+  <text class="bs" x="763" y="399" text-anchor="middle">Hesap · Kategori · Rapor · İşlem · Bütçe · Tekrarlayan</text>
+
+  <rect x="900" y="366" width="176" height="40" rx="8" fill="#1f6f50"/>
+  <text x="988" y="384" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700" fill="#ffffff">GEMINI_API_KEY’siz</text>
+  <text x="988" y="399" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" font-weight="500" fill="#e7f1ec">/mcp Tam İşlevsel Çalışır</text>
+</svg>

@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 460" width="1120" height="460" role="img" aria-label="LangGraph Adaptive Supervisor çoklu ajan akışı ve HITL onay diyagramı">
+  <defs>
+    <style>
+      .bg { fill: #f9fbf9; }
+      .title { font: 700 14.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #18241f; }
+      .sub { font: 500 11.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #4f6058; }
+      .node-t { font: 700 12.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #18241f; }
+      .node-w { font: 700 12.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #ffffff; }
+      .node-s { font: 500 10.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #4f6058; }
+      .node-sw { font: 500 10.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #e7f1ec; }
+      .lbl { font: 700 10.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #17573e; }
+      .lbl-a { font: 700 10.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #92400e; }
+      .lbl-r { font: 700 10.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #9f2424; }
+    </style>
+    <filter id="gs" x="-5%" y="-5%" width="110%" height="114%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#18241f" flood-opacity="0.06"/>
+    </filter>
+    <marker id="ga" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#1f6f50"/>
+    </marker>
+    <marker id="gb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#b45309"/>
+    </marker>
+    <marker id="gr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#9f2424"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="1120" height="460" rx="16" stroke="#d5ddd7" stroke-width="1.5"/>
+  <text class="title" x="28" y="32">Adaptive Supervisor Çoklu Ajan Grafı (LangGraph + HITL)</text>
+  <text class="sub" x="28" y="50">Hızlı yönlendirme ve uzman araç çağrıları Gemini Hydrogen ile; derin sentez Gemini Helium ile yürütülür. Yazma adımları insan onayı olmadan çalışmaz.</text>
+
+  <!-- Basla -->
+  <circle cx="60" cy="236" r="24" fill="#18241f"/>
+  <text x="60" y="240" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700" fill="#ffffff">Başla</text>
+  <line x1="84" y1="236" x2="118" y2="236" stroke="#1f6f50" stroke-width="2" marker-end="url(#ga)"/>
+
+  <!-- Yonlendirici -->
+  <g filter="url(#gs)">
+    <rect x="120" y="190" width="166" height="92" rx="12" fill="#1f6f50"/>
+    <text class="node-w" x="203" y="220" text-anchor="middle">yonlendirici</text>
+    <text class="node-sw" x="203" y="240" text-anchor="middle">Gemini Hydrogen</text>
+    <text class="node-sw" x="203" y="256" text-anchor="middle">Structured Output</text>
+  </g>
+
+  <!-- 4 Dal Okları -->
+  <path d="M 286 206 L 318 206 L 318 106 L 368 106" fill="none" stroke="#4f6058" stroke-width="1.8" marker-end="url(#ga)"/>
+  <text class="lbl" x="328" y="99">kapsam_disi</text>
+
+  <path d="M 286 226 L 318 226 L 318 182 L 368 182" fill="none" stroke="#1f6f50" stroke-width="1.9" marker-end="url(#ga)"/>
+  <text class="lbl" x="328" y="175">hizli_sorgu</text>
+
+  <path d="M 286 246 L 318 246 L 318 268 L 368 268" fill="none" stroke="#1f6f50" stroke-width="1.9" marker-end="url(#ga)"/>
+  <text class="lbl" x="326" y="261">derin_analiz</text>
+  <path d="M 318 268 L 318 326 L 368 326" fill="none" stroke="#1f6f50" stroke-width="1.9" marker-end="url(#ga)"/>
+
+  <path d="M 286 266 L 306 266 L 306 402 L 368 402" fill="none" stroke="#b45309" stroke-width="2" marker-end="url(#gb)"/>
+  <text class="lbl-a" x="326" y="395">eylem</text>
+
+  <!-- DAL 1: kapsam_disi -->
+  <g filter="url(#gs)">
+    <rect x="370" y="78" width="210" height="56" rx="10" fill="#f5f7f4" stroke="#d5ddd7" stroke-width="1.5"/>
+    <text class="node-t" x="475" y="102" text-anchor="middle">kapsam_disi_yanit</text>
+    <text class="node-s" x="475" y="120" text-anchor="middle">Finans dışı istekleri kibarca reddeder</text>
+  </g>
+  <path d="M 580 106 L 1054 106 L 1054 209" fill="none" stroke="#4f6058" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#ga)"/>
+
+  <!-- DAL 2: hizli_analist -->
+  <g filter="url(#gs)">
+    <rect x="370" y="152" width="210" height="60" rx="10" fill="#ffffff" stroke="#1f6f50" stroke-width="1.6"/>
+    <text class="node-t" x="475" y="175" text-anchor="middle">hizli_analist</text>
+    <text class="node-s" x="475" y="193" text-anchor="middle">Gemini Hydrogen · Salt-okunur · max 3 adım</text>
+  </g>
+  <path d="M 580 182 L 800 182 L 800 222" fill="none" stroke="#1f6f50" stroke-width="1.9" marker-end="url(#ga)"/>
+
+  <!-- DAL 3: Fan-out paralel uzmanlar -->
+  <rect x="360" y="232" width="232" height="128" rx="12" fill="#e7f1ec" stroke="#b9d4c6" stroke-dasharray="4,3"/>
+  <text class="lbl" x="476" y="246" text-anchor="middle">Paralel Uzmanlar (Fan-Out)</text>
+  <g filter="url(#gs)">
+    <rect x="370" y="252" width="210" height="46" rx="9" fill="#ffffff" stroke="#1f6f50" stroke-width="1.5"/>
+    <text class="node-t" x="475" y="272" text-anchor="middle">harcama_analisti</text>
+    <text class="node-s" x="475" y="288" text-anchor="middle">Gemini Hydrogen · max 4 adım</text>
+  </g>
+  <g filter="url(#gs)">
+    <rect x="370" y="306" width="210" height="46" rx="9" fill="#ffffff" stroke="#1f6f50" stroke-width="1.5"/>
+    <text class="node-t" x="475" y="326" text-anchor="middle">butce_planlayici</text>
+    <text class="node-s" x="475" y="342" text-anchor="middle">Gemini Hydrogen + Simülasyon</text>
+  </g>
+
+  <!-- Fan-in -> Sentezleyici -->
+  <path d="M 580 275 L 604 275 L 604 295 L 620 295" fill="none" stroke="#1f6f50" stroke-width="1.8"/>
+  <path d="M 580 329 L 604 329 L 604 295 L 620 295" fill="none" stroke="#1f6f50" stroke-width="1.8" marker-end="url(#ga)"/>
+
+  <g filter="url(#gs)">
+    <rect x="622" y="258" width="146" height="74" rx="11" fill="#17573e"/>
+    <text class="node-w" x="695" y="286" text-anchor="middle">sentezleyici</text>
+    <text class="node-sw" x="695" y="305" text-anchor="middle">Gemini Helium</text>
+    <text class="node-sw" x="695" y="320" text-anchor="middle">Derin sentez &amp; özet</text>
+  </g>
+  <path d="M 768 295 L 800 295 L 800 274" fill="none" stroke="#1f6f50" stroke-width="1.9"/>
+  <line x1="768" y1="262" x2="778" y2="262" stroke="#1f6f50" stroke-width="0"/>
+
+  <!-- Dogrulayici -->
+  <g filter="url(#gs)">
+    <rect x="786" y="206" width="166" height="82" rx="12" fill="#ffffff" stroke="#17573e" stroke-width="2"/>
+    <text class="node-t" x="869" y="231" text-anchor="middle">dogrulayici</text>
+    <text class="node-s" x="869" y="249" text-anchor="middle">Deterministik kuruş/tutar</text>
+    <text class="node-s" x="869" y="264" text-anchor="middle">+ yatırım tavsiyesi filtresi</text>
+    <text class="lbl" x="869" y="279" text-anchor="middle">→ SSE Metin Akışı</text>
+  </g>
+  <!-- Geri dongu (duzeltme < 1) -->
+  <path d="M 869 288 L 869 348 L 695 348 L 695 334" fill="none" stroke="#b45309" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#gb)"/>
+  <text class="lbl-a" x="782" y="362" text-anchor="middle">Tutarsızlık (duzeltme &lt; 1)</text>
+
+  <!-- Dogrulayici -> Bitis -->
+  <line x1="952" y1="236" x2="1028" y2="236" stroke="#1f6f50" stroke-width="2" marker-end="url(#ga)"/>
+  <text class="lbl" x="989" y="227" text-anchor="middle">Onay</text>
+
+  <!-- DAL 4: HITL Eylem Yolu -->
+  <g filter="url(#gs)">
+    <rect x="370" y="374" width="174" height="58" rx="10" fill="#ffffff" stroke="#b45309" stroke-width="1.6"/>
+    <text class="node-t" x="457" y="397" text-anchor="middle">eylem_ajani</text>
+    <text class="node-s" x="457" y="415" text-anchor="middle">Hydrogen · 3 Taslak Aracı</text>
+  </g>
+  <line x1="544" y1="403" x2="578" y2="403" stroke="#b45309" stroke-width="2" marker-end="url(#gb)"/>
+
+  <g filter="url(#gs)">
+    <rect x="580" y="374" width="160" height="58" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>
+    <text x="660" y="397" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12.5" font-weight="700" fill="#92400e">insan_onayi</text>
+    <text class="lbl-a" x="660" y="415" text-anchor="middle">interrupt() · HITL</text>
+  </g>
+
+  <!-- Onayla -->
+  <line x1="740" y1="392" x2="784" y2="392" stroke="#1f6f50" stroke-width="2" marker-end="url(#ga)"/>
+  <text class="lbl" x="762" y="384" text-anchor="middle">onay</text>
+  <g filter="url(#gs)">
+    <rect x="786" y="371" width="166" height="44" rx="9" fill="#1f6f50"/>
+    <text class="node-w" x="869" y="390" text-anchor="middle">eylem_yurutucu</text>
+    <text class="node-sw" x="869" y="406" text-anchor="middle">LLM’siz deterministik kayıt</text>
+  </g>
+  <path d="M 952 393 L 1054 393 L 1054 263" fill="none" stroke="#1f6f50" stroke-width="1.8" marker-end="url(#ga)"/>
+
+  <!-- Reddet -->
+  <path d="M 740 416 L 762 416 L 762 434 L 784 434" fill="none" stroke="#9f2424" stroke-width="1.8" marker-end="url(#gr)"/>
+  <text class="lbl-r" x="760" y="446" text-anchor="middle">red</text>
+  <rect x="786" y="420" width="166" height="28" rx="8" fill="#fdf2f2" stroke="#e7b5b5"/>
+  <text class="lbl-r" x="869" y="438" text-anchor="middle">iptal_yaniti (DB değişmez)</text>
+
+  <!-- Bitis -->
+  <circle cx="1054" cy="236" r="24" fill="#18241f"/>
+  <circle cx="1054" cy="236" r="19" fill="none" stroke="#e7f1ec" stroke-width="1.5"/>
+  <text x="1054" y="240" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700" fill="#ffffff">Bitiş</text>
+</svg>

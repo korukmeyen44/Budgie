@@ -1,4 +1,4 @@
-import type { AylikRapor } from '../tipler/rapor'
+import type { AylikRapor, GrafikRaporu } from '../tipler/rapor'
 import { istekGonder } from './istemci'
 
 export function aylikRaporGetir(
@@ -7,6 +7,20 @@ export function aylikRaporGetir(
 ): Promise<AylikRapor> {
   return istekGonder<AylikRapor>(
     `/raporlar/aylik?ay=${encodeURIComponent(ay)}`,
+    {
+      method: 'GET',
+      belirtec,
+    },
+  )
+}
+
+export function grafikRaporuGetir(
+  belirtec: string,
+  ay: string,
+  aySayisi = 6,
+): Promise<GrafikRaporu> {
+  return istekGonder<GrafikRaporu>(
+    `/raporlar/grafikler?ay=${encodeURIComponent(ay)}&aySayisi=${encodeURIComponent(String(aySayisi))}`,
     {
       method: 'GET',
       belirtec,

@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 500" width="1120" height="500" role="img" aria-label="Budgie katmanlı sistem mimarisi ve dağıtım topolojisi">
+  <defs>
+    <style>
+      .bg { fill: #f9fbf9; }
+      .layer-lbl { font: 700 11px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #4f6058; letter-spacing: 0.6px; }
+      .box-title { font: 700 13px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #18241f; }
+      .box-sub { font: 500 11px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #4f6058; }
+      .mono { font: 600 10.5px 'Cascadia Code', Consolas, monospace; fill: #17573e; }
+      .chip { font: 700 10.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #17573e; }
+      .chip-amber { font: 700 10.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #92400e; }
+      .chip-red { font: 700 10.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #9f2424; }
+      .w-title { font: 700 12.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #ffffff; }
+      .w-sub { font: 500 10.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #e7f1ec; }
+    </style>
+    <filter id="sh" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#18241f" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#1f6f50"/>
+    </marker>
+    <marker id="arw-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#b45309"/>
+    </marker>
+    <marker id="arw-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#4f6058"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="1120" height="500" rx="16" stroke="#d5ddd7" stroke-width="1.5"/>
+
+  <!-- Katman seritleri -->
+  <!-- 1: Istemci -->
+  <rect x="18" y="18" width="1084" height="68" rx="10" fill="#ffffff" stroke="#d5ddd7"/>
+  <text class="layer-lbl" x="34" y="56">1. İSTEMCİ</text>
+  <g filter="url(#sh)">
+    <rect x="200" y="28" width="380" height="48" rx="9" fill="#e7f1ec" stroke="#1f6f50" stroke-width="1.5"/>
+    <text class="box-title" x="218" y="49">Web SPA (Tarayıcı)</text>
+    <text class="box-sub" x="218" y="66">React 19 · TypeScript 5.9 · React Router 7 · Vite 8</text>
+    <rect x="478" y="39" width="88" height="24" rx="12" fill="#1f6f50"/>
+    <text x="522" y="55" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700" fill="#ffffff">JWT Bearer</text>
+  </g>
+  <g filter="url(#sh)">
+    <rect x="650" y="28" width="420" height="48" rx="9" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+    <text class="box-title" x="668" y="49">Harici MCP İstemcisi (Antigravity vb.)</text>
+    <text class="box-sub" x="668" y="66">Streamable HTTP · Salt-Okunur Entegrasyon</text>
+    <rect x="962" y="39" width="94" height="24" rx="12" fill="#b45309"/>
+    <text x="1009" y="55" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700" fill="#ffffff">bg_mcp_ PAT</text>
+  </g>
+
+  <!-- Ok 1 -> 2 -->
+  <line x1="390" y1="76" x2="390" y2="108" stroke="#1f6f50" stroke-width="2" marker-end="url(#arw)"/>
+  <line x1="860" y1="76" x2="860" y2="108" stroke="#b45309" stroke-width="2" marker-end="url(#arw-a)"/>
+
+  <!-- 2: Kenar / Ters Vekil -->
+  <rect x="18" y="108" width="1084" height="62" rx="10" fill="#ffffff" stroke="#d5ddd7"/>
+  <text class="layer-lbl" x="34" y="143">2. KENAR / PROXY</text>
+  <g filter="url(#sh)">
+    <rect x="200" y="117" width="870" height="44" rx="9" fill="#18241f"/>
+    <text class="w-title" x="220" y="137">Nginx Ters Vekil (:8080)</text>
+    <text class="w-sub" x="220" y="153">Statik SPA dağıtımı  ·  /api/ → http://sunucu:8000  ·  /api/asistan/ ve /api/mcp için proxy_buffering off</text>
+    <rect x="858" y="128" width="194" height="22" rx="11" fill="#1f6f50"/>
+    <text x="955" y="143" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700" fill="#ffffff">SSE &amp; MCP Akışı Tamponsuz</text>
+  </g>
+
+  <!-- Ok 2 -> 3 -->
+  <line x1="390" y1="161" x2="390" y2="192" stroke="#1f6f50" stroke-width="2" marker-end="url(#arw)"/>
+  <line x1="860" y1="161" x2="860" y2="192" stroke="#b45309" stroke-width="2" marker-end="url(#arw-a)"/>
+
+  <!-- 3: FastAPI ASGI -->
+  <rect x="18" y="192" width="1084" height="82" rx="10" fill="#ffffff" stroke="#d5ddd7"/>
+  <text class="layer-lbl" x="34" y="232">3. FASTAPI ASGI</text>
+  <text class="mono" x="34" y="248">sunucu:8000</text>
+
+  <!-- Middleware zinciri -->
+  <rect x="200" y="203" width="176" height="58" rx="8" fill="#f5f7f4" stroke="#d5ddd7"/>
+  <text class="box-title" x="288" y="226" text-anchor="middle">CORSMiddleware</text>
+  <text class="box-sub" x="288" y="244" text-anchor="middle">En dış katman</text>
+
+  <line x1="376" y1="232" x2="394" y2="232" stroke="#4f6058" stroke-width="1.6" marker-end="url(#arw-g)"/>
+
+  <rect x="396" y="203" width="210" height="58" rx="8" fill="#f5f7f4" stroke="#d5ddd7"/>
+  <text class="box-title" x="501" y="225" text-anchor="middle">_McpYolYonlendirici</text>
+  <text class="box-sub" x="501" y="243" text-anchor="middle">/mcp ve /mcp/ · 307’siz geçiş</text>
+
+  <line x1="606" y1="232" x2="624" y2="232" stroke="#4f6058" stroke-width="1.6" marker-end="url(#arw-g)"/>
+
+  <rect x="626" y="203" width="220" height="58" rx="8" fill="#fdf2f2" stroke="#e7b5b5"/>
+  <text class="box-title" x="736" y="225" text-anchor="middle">Güvenlik Başlıkları</text>
+  <text class="chip-red" x="736" y="243" text-anchor="middle">CSP · DENY · no-store</text>
+
+  <line x1="846" y1="232" x2="864" y2="232" stroke="#b45309" stroke-width="1.6" marker-end="url(#arw-a)"/>
+
+  <rect x="866" y="203" width="204" height="58" rx="8" fill="#fef3c7" stroke="#f59e0b"/>
+  <text class="box-title" x="968" y="225" text-anchor="middle">McpKimlikAraKatmani</text>
+  <text class="chip-amber" x="968" y="243" text-anchor="middle">PAT · Hız Sınırı · ContextVar</text>
+
+  <!-- Ok 3 -> 4 -->
+  <line x1="420" y1="274" x2="420" y2="296" stroke="#1f6f50" stroke-width="2" marker-end="url(#arw)"/>
+  <line x1="968" y1="274" x2="968" y2="296" stroke="#b45309" stroke-width="2" marker-end="url(#arw-a)"/>
+
+  <!-- 4: Is ve Ajan Katmani -->
+  <rect x="18" y="296" width="1084" height="100" rx="10" fill="#ffffff" stroke="#d5ddd7"/>
+  <text class="layer-lbl" x="34" y="342">4. İŞ &amp; AJAN</text>
+  <text class="layer-lbl" x="34" y="357">KATMANI</text>
+
+  <g filter="url(#sh)">
+    <rect x="200" y="308" width="380" height="76" rx="9" fill="#f5f7f4" stroke="#1f6f50" stroke-width="1.4"/>
+    <text class="box-title" x="216" y="329">Modüler Monolit REST Servisleri (10 Modül)</text>
+    <text class="box-sub" x="216" y="348">Kimlik · Hesaplar · Kategoriler · İçe Aktarma · İşlemler</text>
+    <text class="box-sub" x="216" y="365">Bütçeler · Tekrarlayan · Yönetim · Asistan · MCP Sunucu</text>
+  </g>
+
+  <g filter="url(#sh)">
+    <rect x="598" y="308" width="166" height="76" rx="9" fill="#e7f1ec" stroke="#1f6f50" stroke-width="1.8"/>
+    <text class="box-title" x="681" y="330" text-anchor="middle">Ortak Araçlar</text>
+    <text class="mono" x="681" y="349" text-anchor="middle">FinansalAracServisi</text>
+    <text class="chip" x="681" y="368" text-anchor="middle">Kuruş · Salt-Okunur</text>
+  </g>
+
+  <g filter="url(#sh)">
+    <rect x="782" y="308" width="146" height="76" rx="9" fill="#ffffff" stroke="#1f6f50" stroke-width="1.5"/>
+    <text class="box-title" x="855" y="330" text-anchor="middle">LangGraph</text>
+    <text class="box-sub" x="855" y="348" text-anchor="middle">Adaptive Supervisor</text>
+    <text class="chip" x="855" y="367" text-anchor="middle">SSE + HITL Onay</text>
+  </g>
+
+  <g filter="url(#sh)">
+    <rect x="944" y="308" width="126" height="76" rx="9" fill="#ffffff" stroke="#b45309" stroke-width="1.5"/>
+    <text class="box-title" x="1007" y="330" text-anchor="middle">MCPServer</text>
+    <text class="box-sub" x="1007" y="348" text-anchor="middle">mcp == 2.4.0</text>
+    <text class="chip-amber" x="1007" y="367" text-anchor="middle">8 Araç · 4 Prompt</text>
+  </g>
+
+  <!-- Ic baglantilar -->
+  <line x1="580" y1="346" x2="598" y2="346" stroke="#1f6f50" stroke-width="1.8" marker-start="url(#arw)"/>
+  <line x1="782" y1="346" x2="764" y2="346" stroke="#1f6f50" stroke-width="1.8" marker-end="url(#arw)"/>
+  <path d="M 1007 384 L 1007 391 L 681 391 L 681 384" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="4,3"/>
+
+  <!-- Ok 4 -> 5 -->
+  <line x1="390" y1="396" x2="390" y2="418" stroke="#1f6f50" stroke-width="2" marker-end="url(#arw)"/>
+  <line x1="680" y1="396" x2="680" y2="418" stroke="#1f6f50" stroke-width="2" marker-end="url(#arw)"/>
+  <line x1="940" y1="396" x2="940" y2="418" stroke="#4f6058" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arw-g)"/>
+
+  <!-- 5: Veri ve Dis Servis -->
+  <rect x="18" y="418" width="1084" height="66" rx="10" fill="#ffffff" stroke="#d5ddd7"/>
+  <text class="layer-lbl" x="34" y="448">5. KALICILIK &amp;</text>
+  <text class="layer-lbl" x="34" y="463">DIŞ SERVİS</text>
+
+  <rect x="200" y="427" width="320" height="48" rx="9" fill="#e7f1ec" stroke="#1f6f50" stroke-width="1.5"/>
+  <text class="box-title" x="218" y="448">budgie.db (SQLite · Docker Volume)</text>
+  <text class="box-sub" x="218" y="465">10 İlişkisel Tablo · FK/CHECK/UNIQUE · SQLAlchemy 2</text>
+
+  <rect x="540" y="427" width="290" height="48" rx="9" fill="#f5f7f4" stroke="#4f6058" stroke-width="1.4" stroke-dasharray="6,3"/>
+  <text class="box-title" x="556" y="448">budgie_asistan_checkpoint.db</text>
+  <text class="box-sub" x="556" y="465">İzole LangGraph SqliteSaver · Kilit Ayrımı</text>
+
+  <rect x="850" y="427" width="220" height="48" rx="9" fill="#ffffff" stroke="#1f6f50" stroke-width="1.4" stroke-dasharray="5,3"/>
+  <text class="box-title" x="866" y="448">Google Gemini API (Opsiyonel)</text>
+  <text class="chip" x="866" y="465">Gemini Hydrogen &amp; Gemini Helium</text>
+</svg>

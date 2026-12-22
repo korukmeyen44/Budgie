@@ -2,7 +2,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session
 
-from app.modeller import Kategori
+from app.modeller import Islem, Kategori
 from app.raporlar import RaporServisi
 
 
@@ -327,3 +327,96 @@ def test_aylik_ozet_tek_sql_sorgusu_ile_toplar_e3(
         ("Market", 40_000, 50_000, 80, "uyari"),
         ("Kira", 0, 100_000, 0, "normal"),
     ]
+
+
+def test_grafik_raporu_aylik_trend_yil_gecisi_ve_gunluk_kumulatif(
+    api_istemcisi: TestClient,
+    api_oturumu: Session,
+) -> None:
+    """Son 6 ay trendi yıl geçişini doğru hesaplar ve seçili ayın günlük kümülatif giderini üretir."""
+    _, baslik = _kullanici_kaydet_ve_belirtec_al(api_istemcisi, "grafik_trend")
+
+    kat_maas = Kategori(kullanici_id=None, ad="Maaş", tur="gelir")
+    kat_market = Kategori(kullanici_id=None, ad="Market", tur="gider")
+    api_oturumu.add_all([kat_maas, kat_market])
+    api_oturumu.commit()
+
+    hesap = _hesap_ac(api_istemcisi, baslik, "Banka", "banka", 0)
+    # 2025-09 .. 2026-02 (6 ay) aralığında örnek işlemler
+    _islem_ekle(api_istemcisi, baslik, hesap["id"], kat_maas.id, 100_000, "2025-08-20")  # aralık dışı
+    _islem_ekle(api_istemcisi, baslik, hesap["id"], kat_maas.id, 200_000, "2025-09-01")
+    _islem_ekle(api_istemcisi, baslik, hesap["id"], kat_market.id, 50_000, "2025-09-10")
+    _islem_ekle(api_istemcisi, baslik, hesap["id"], kat_market.id, 30_000, "2025-12-15")
+    _islem_ekle(api_istemcisi, baslik, hesap["id"], kat_maas.id, 250_000, "2026-02-01")
+    _islem_ekle(api_istemcisi, baslik, hesap["id"], kat_market.id, 20_000, "2026-02-02")
+    _islem_ekle(api_istemcisi, baslik, hesap["id"], kat_market.id, 15_000, "2026-02-02")
+    _islem_ekle(api_istemcisi, baslik, hesap["id"], kat_market.id, 10_000, "2026-02-05")
+    _islem_ekle(api_istemcisi, baslik, hesap["id"], kat_market.id, 40_000, "2026-03-01")  # aralık dışı
+
+    yanit = api_istemcisi.get("/raporlar/grafikler?ay=2026-02&aySayisi=6", headers=baslik)
+    assert yanit.status_code == 200
+    veri = yanit.json()
+
+    assert veri["ay"] == "2026-02"
+    assert veri["aySayisi"] == 6
+    assert veri["aylikTrend"] == [
+        {"ay": "2025-09", "toplamGelirKurus": 200_000, "toplamGiderKurus": 50_000, "netKurus": 150_000},
+        {"ay": "2025-10", "toplamGelirKurus": 0, "toplamGiderKurus": 0, "netKurus": 0},
+        {"ay": "2025-11", "toplamGelirKurus": 0, "toplamGiderKurus": 0, "netKurus": 0},
+        {"ay": "2025-12", "toplamGelirKurus": 0, "toplamGiderKurus": 30_000, "netKurus": -30_000},
+        {"ay": "2026-01", "toplamGelirKurus": 0, "toplamGiderKurus": 0, "netKurus": 0},
+        {"ay": "2026-02", "toplamGelirKurus": 250_000, "toplamGiderKurus": 45_000, "netKurus": 205_000},
+    ]
+
+    # 2026 Şubat 28 gün
+    gunluk = veri["gunlukHarcamalar"]
+    assert len(gunluk) == 28
+    assert gunluk[0] == {"tarih": "2026-02-01", "gun": 1, "giderKurus": 0, "kumulatifGiderKurus": 0}
+    assert gunluk[1] == {"tarih": "2026-02-02", "gun": 2, "giderKurus": 35_000, "kumulatifGiderKurus": 35_000}
+    assert gunluk[4] == {"tarih": "2026-02-05", "gun": 5, "giderKurus": 10_000, "kumulatifGiderKurus": 45_000}
+    assert gunluk[-1] == {"tarih": "2026-02-28", "gun": 28, "giderKurus": 0, "kumulatifGiderKurus": 45_000}
+
+
+def test_grafik_raporu_eslendi_haric_ve_kullanici_izolasyonu(
+    api_istemcisi: TestClient,
+    api_oturumu: Session,
+) -> None:
+    """Eşlenen işlemler ve başka kullanıcının kayıtları grafik raporuna dahil edilmez."""
+    kullanici_a_id, baslik_a = _kullanici_kaydet_ve_belirtec_al(api_istemcisi, "grafik_a")
+    _, baslik_b = _kullanici_kaydet_ve_belirtec_al(api_istemcisi, "grafik_b")
+
+    kat_market = Kategori(kullanici_id=None, ad="Market", tur="gider")
+    api_oturumu.add(kat_market)
+    api_oturumu.commit()
+
+    hesap_a = _hesap_ac(api_istemcisi, baslik_a, "Hesap A")
+    hesap_b = _hesap_ac(api_istemcisi, baslik_b, "Hesap B")
+
+    normal = _islem_ekle(api_istemcisi, baslik_a, hesap_a["id"], kat_market.id, 12_000, "2026-11-03")
+    eslenmis = _islem_ekle(api_istemcisi, baslik_a, hesap_a["id"], kat_market.id, 88_000, "2026-11-03")
+    _islem_ekle(api_istemcisi, baslik_b, hesap_b["id"], kat_market.id, 99_000, "2026-11-03")
+
+    # İkinci işlemi veritabanında eslendi=True olarak işaretle
+    kayit = api_oturumu.get(Islem, eslenmis["id"])
+    assert kayit is not None and kayit.kullanici_id == kullanici_a_id
+    kayit.eslendi = True
+    api_oturumu.commit()
+    assert normal["id"] != eslenmis["id"]
+
+    yanit = api_istemcisi.get("/raporlar/grafikler?ay=2026-11&aySayisi=2", headers=baslik_a)
+    assert yanit.status_code == 200
+    veri = yanit.json()
+
+    assert veri["aylikTrend"][-1]["toplamGiderKurus"] == 12_000
+    assert veri["gunlukHarcamalar"][2]["giderKurus"] == 12_000
+    assert veri["gunlukHarcamalar"][-1]["kumulatifGiderKurus"] == 12_000
+
+
+def test_grafik_raporu_dogrulama_ve_kimliksiz(api_istemcisi: TestClient) -> None:
+    """Kimliksiz istek 401, geçersiz ay veya aySayisi 422 döndürür."""
+    assert api_istemcisi.get("/raporlar/grafikler?ay=2026-11").status_code == 401
+
+    _, baslik = _kullanici_kaydet_ve_belirtec_al(api_istemcisi, "grafik_val")
+    assert api_istemcisi.get("/raporlar/grafikler?ay=2026-13", headers=baslik).status_code == 422
+    assert api_istemcisi.get("/raporlar/grafikler?ay=2026-11&aySayisi=1", headers=baslik).status_code == 422
+    assert api_istemcisi.get("/raporlar/grafikler?ay=2026-11&aySayisi=13", headers=baslik).status_code == 422

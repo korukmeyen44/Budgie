@@ -50,6 +50,19 @@ export function ayEtiketiBicimle(ay: string): string {
   return metin.charAt(0).toLocaleUpperCase('tr-TR') + metin.slice(1)
 }
 
+export function kisaAyEtiketiBicimle(ay: string): string {
+  if (!ayGecerliMi(ay)) {
+    return ay
+  }
+  const [yilMetni, ayMetni] = ay.split('-')
+  const tarih = new Date(Number(yilMetni), Number(ayMetni) - 1, 1)
+  const metin = new Intl.DateTimeFormat('tr-TR', {
+    month: 'short',
+    year: '2-digit',
+  }).format(tarih)
+  return metin.charAt(0).toLocaleUpperCase('tr-TR') + metin.slice(1)
+}
+
 export function aySinirTarihleri(ay: string): { baslangic: string; bitis: string } {
   if (!ayGecerliMi(ay)) {
     return aySinirTarihleri(buAyIso())

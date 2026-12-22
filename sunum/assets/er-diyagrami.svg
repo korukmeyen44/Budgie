@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 540" width="1160" height="540" role="img" aria-label="Budgie veritabanı ER diyagramı: 10 tablo ve izole checkpoint veritabanı">
+  <defs>
+    <style>
+      .bg { fill: #f9fbf9; }
+      .tbl-hdr { font: 700 12px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #ffffff; }
+      .fld { font: 500 10.5px 'Cascadia Code', Consolas, monospace; fill: #18241f; }
+      .pk { font: 700 10px system-ui, sans-serif; fill: #17573e; }
+      .fk { font: 700 10px system-ui, sans-serif; fill: #92400e; }
+      .uk { font: 700 10px system-ui, sans-serif; fill: #1d4ed8; }
+      .rel { fill: none; stroke: #4f6058; stroke-width: 1.5; }
+      .rel-strong { fill: none; stroke: #1f6f50; stroke-width: 1.7; }
+      .rel-lbl { font: 600 9.5px system-ui, sans-serif; fill: #4f6058; }
+      .note-t { font: 700 11px system-ui, sans-serif; fill: #17573e; }
+      .note-b { font: 500 10.5px system-ui, sans-serif; fill: #33433c; }
+    </style>
+    <filter id="ts" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#18241f" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="1160" height="540" rx="16" stroke="#d5ddd7" stroke-width="1.5"/>
+
+  <!-- Ana budgie.db cercevesi -->
+  <rect x="16" y="16" width="874" height="508" rx="12" fill="#f5f7f4" stroke="#b9d4c6" stroke-width="1.4"/>
+  <text x="30" y="38" font-family="system-ui, sans-serif" font-size="12.5" font-weight="700" fill="#17573e">budgie.db — 10 İlişkisel Tablo (SQLAlchemy 2 · PRAGMA foreign_keys = ON)</text>
+
+  <!-- Izole checkpoint DB cercevesi -->
+  <rect x="904" y="16" width="240" height="508" rx="12" fill="#ffffff" stroke="#4f6058" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <text x="920" y="38" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#4f6058">Asistan &amp; MCP İzolasyonu</text>
+
+  <!-- ILISKI CIZGILERI (tablolarin arkasinda) -->
+  <!-- KULLANICILAR -> HESAPLAR -->
+  <path class="rel-strong" d="M 196 105 L 250 105"/>
+  <text class="rel-lbl" x="223" y="99" text-anchor="middle">1 : N</text>
+  <!-- KULLANICILAR -> KATEGORILER -->
+  <path class="rel" d="M 196 135 L 222 135 L 222 276 L 250 276"/>
+  <text class="rel-lbl" x="210" y="212" text-anchor="middle">0..1</text>
+  <!-- HESAPLAR -> ICE_AKTARMALAR -->
+  <path class="rel" d="M 332 178 L 332 204 L 112 204 L 112 232"/>
+  <text class="rel-lbl" x="155" y="198">1 : N</text>
+  <!-- HESAPLAR -> ISLEMLER -->
+  <path class="rel-strong" d="M 418 112 L 486 112"/>
+  <text class="rel-lbl" x="452" y="106" text-anchor="middle">FK (id, uid)</text>
+  <!-- ICE_AKTARMALAR -> ISLEMLER -->
+  <path class="rel" d="M 196 296 L 210 296 L 210 356 L 456 356 L 456 226 L 486 226"/>
+  <!-- KATEGORILER -> ISLEMLER -->
+  <path class="rel-strong" d="M 418 286 L 486 286"/>
+  <text class="rel-lbl" x="452" y="280" text-anchor="middle">RESTRICT</text>
+  <!-- KATEGORILER -> BUTCELER -->
+  <path class="rel" d="M 334 344 L 334 398"/>
+  <text class="rel-lbl" x="364" y="376">RESTRICT</text>
+  <!-- TEKRARLAYAN -> ISLEMLER -->
+  <path class="rel-strong" d="M 702 256 L 678 256 L 678 206 L 664 206"/>
+  <text class="rel-lbl" x="684" y="198" text-anchor="middle">SET NULL</text>
+  <!-- TEKRARLAYAN -> HESAPLAR -->
+  <path class="rel" d="M 780 184 L 780 154 L 690 154 L 690 68 L 334 68 L 334 56" stroke-dasharray="4,3"/>
+  <!-- KULLANICILAR -> ASISTAN_OTURUMLARI -->
+  <path class="rel" d="M 112 162 L 112 184 L 882 184 L 882 108 L 920 108" stroke-dasharray="3,3"/>
+  <!-- ASISTAN_OTURUMLARI -> ASISTAN_MESAJLARI -->
+  <path class="rel-strong" d="M 1024 168 L 1024 204"/>
+  <text class="rel-lbl" x="1056" y="190">CASCADE</text>
+  <!-- ASISTAN_OTURUMLARI -> CHECKPOINT DB -->
+  <path class="rel" d="M 1110 130 L 1130 130 L 1130 434 L 1110 434" stroke-dasharray="5,3"/>
+  <text class="rel-lbl" x="1024" y="392" text-anchor="middle">thread_id eşleşmesi</text>
+  <!-- KULLANICILAR -> MCP_ANAHTARLARI -->
+  <path class="rel" d="M 112 346 L 112 456 L 486 456"/>
+  <text class="rel-lbl" x="180" y="450">1 : N (CASCADE · maks 10)</text>
+
+  <!-- TABLO 1: KULLANICILAR -->
+  <g filter="url(#ts)">
+    <rect x="30" y="58" width="166" height="104" rx="8" fill="#ffffff" stroke="#1f6f50" stroke-width="1.4"/>
+    <rect x="30" y="58" width="166" height="24" rx="8" fill="#1f6f50"/>
+    <rect x="30" y="72" width="166" height="10" fill="#1f6f50"/>
+    <text class="tbl-hdr" x="113" y="74" text-anchor="middle">KULLANICILAR</text>
+    <text class="pk" x="40" y="99">PK</text><text class="fld" x="60" y="99">id : int</text>
+    <text class="uk" x="40" y="117">UK</text><text class="fld" x="60" y="117">kullanici_adi</text>
+    <text class="fld" x="60" y="135">sifre_ozeti (bcrypt)</text>
+    <text class="fld" x="60" y="153">rol (kullanici|yonetici)</text>
+  </g>
+
+  <!-- TABLO 2: ICE_AKTARMALAR -->
+  <g filter="url(#ts)">
+    <rect x="30" y="232" width="166" height="114" rx="8" fill="#ffffff" stroke="#d5ddd7" stroke-width="1.4"/>
+    <rect x="30" y="232" width="166" height="24" rx="8" fill="#17573e"/>
+    <rect x="30" y="246" width="166" height="10" fill="#17573e"/>
+    <text class="tbl-hdr" x="113" y="248" text-anchor="middle">ICE_AKTARMALAR</text>
+    <text class="pk" x="40" y="273">PK</text><text class="fld" x="60" y="273">id : int</text>
+    <text class="fk" x="40" y="290">FK</text><text class="fld" x="60" y="290">hesap_id, kullanici_id</text>
+    <text class="uk" x="40" y="307">UK</text><text class="fld" x="60" y="307">dosya_sha256</text>
+    <text class="fld" x="60" y="324">bicim, durum</text>
+    <text class="fld" x="60" y="340">olusturulma_zamani</text>
+  </g>
+
+  <!-- TABLO 3: HESAPLAR -->
+  <g filter="url(#ts)">
+    <rect x="250" y="58" width="168" height="120" rx="8" fill="#ffffff" stroke="#1f6f50" stroke-width="1.4"/>
+    <rect x="250" y="58" width="168" height="24" rx="8" fill="#1f6f50"/>
+    <rect x="250" y="72" width="168" height="10" fill="#1f6f50"/>
+    <text class="tbl-hdr" x="334" y="74" text-anchor="middle">HESAPLAR</text>
+    <text class="pk" x="260" y="99">PK</text><text class="fld" x="280" y="99">id : int</text>
+    <text class="fk" x="260" y="116">FK</text><text class="fld" x="280" y="116">kullanici_id</text>
+    <text class="fld" x="280" y="133">ad : str</text>
+    <text class="fld" x="280" y="150">tur (nakit|banka|kredi)</text>
+    <text class="fld" x="280" y="167">acilis_kurus : int</text>
+  </g>
+
+  <!-- TABLO 4: KATEGORILER -->
+  <g filter="url(#ts)">
+    <rect x="250" y="232" width="168" height="112" rx="8" fill="#ffffff" stroke="#1f6f50" stroke-width="1.4"/>
+    <rect x="250" y="232" width="168" height="24" rx="8" fill="#1f6f50"/>
+    <rect x="250" y="246" width="168" height="10" fill="#1f6f50"/>
+    <text class="tbl-hdr" x="334" y="248" text-anchor="middle">KATEGORILER</text>
+    <text class="pk" x="260" y="273">PK</text><text class="fld" x="280" y="273">id : int</text>
+    <text class="fk" x="260" y="290">FK</text><text class="fld" x="280" y="290">kullanici_id (NULL=ortak)</text>
+    <text class="fld" x="280" y="307">ad : str (casefold UK)</text>
+    <text class="fld" x="280" y="324">tur (gelir|gider)</text>
+  </g>
+
+  <!-- TABLO 5: BUTCELER -->
+  <g filter="url(#ts)">
+    <rect x="250" y="398" width="184" height="112" rx="8" fill="#ffffff" stroke="#1f6f50" stroke-width="1.4"/>
+    <rect x="250" y="398" width="184" height="24" rx="8" fill="#1f6f50"/>
+    <rect x="250" y="412" width="184" height="10" fill="#1f6f50"/>
+    <text class="tbl-hdr" x="342" y="414" text-anchor="middle">BUTCELER</text>
+    <text class="pk" x="260" y="439">PK</text><text class="fld" x="280" y="439">id : int</text>
+    <text class="fk" x="260" y="456">FK</text><text class="fld" x="280" y="456">kullanici_id, kategori_id</text>
+    <text class="uk" x="260" y="473">UK</text><text class="fld" x="280" y="473">(uid, kat_id, ay)</text>
+    <text class="fld" x="280" y="490">sinir_kurus &gt; 0</text>
+  </g>
+
+  <!-- TABLO 6: ISLEMLER (merkez) -->
+  <g filter="url(#ts)">
+    <rect x="486" y="72" width="178" height="282" rx="8" fill="#ffffff" stroke="#17573e" stroke-width="2"/>
+    <rect x="486" y="72" width="178" height="26" rx="8" fill="#17573e"/>
+    <rect x="486" y="86" width="178" height="12" fill="#17573e"/>
+    <text class="tbl-hdr" x="575" y="90" text-anchor="middle">ISLEMLER</text>
+    <text class="pk" x="495" y="114">PK</text><text class="fld" x="515" y="114">id : int</text>
+    <text class="fk" x="495" y="132">FK</text><text class="fld" x="515" y="132">kullanici_id</text>
+    <text class="fk" x="495" y="150">FK</text><text class="fld" x="515" y="150">(hesap_id, kullanici_id)</text>
+    <text class="fk" x="495" y="168">FK</text><text class="fld" x="515" y="168">kategori_id</text>
+    <text class="fk" x="495" y="186">FK</text><text class="fld" x="515" y="186">ice_aktarma_id?</text>
+    <text class="fk" x="495" y="204">FK</text><text class="fld" x="515" y="204">tekrarlayan_islem_id?</text>
+    <text class="uk" x="495" y="222">UK</text><text class="fld" x="515" y="222">(tekr_id, tekr_ay)</text>
+    <text class="fld" x="515" y="242">tutar_kurus &gt; 0</text>
+    <text class="fld" x="515" y="260">tarih : date</text>
+    <text class="fld" x="515" y="278">aciklama : str</text>
+    <text class="fld" x="515" y="296">eslendi : bool (CHECK)</text>
+    <text class="fk" x="495" y="314">FK</text><text class="fld" x="515" y="314">eslesen_tekrarlayan_id?</text>
+    <text class="fld" x="515" y="332">satir_parmak_izi</text>
+  </g>
+
+  <!-- TABLO 7: MCP_ANAHTARLARI -->
+  <g filter="url(#ts)">
+    <rect x="486" y="398" width="212" height="112" rx="8" fill="#ffffff" stroke="#b45309" stroke-width="1.6"/>
+    <rect x="486" y="398" width="212" height="24" rx="8" fill="#b45309"/>
+    <rect x="486" y="412" width="212" height="10" fill="#b45309"/>
+    <text class="tbl-hdr" x="592" y="414" text-anchor="middle">MCP_ANAHTARLARI</text>
+    <text class="pk" x="496" y="439">PK</text><text class="fld" x="516" y="439">id : int</text>
+    <text class="fk" x="496" y="456">FK</text><text class="fld" x="516" y="456">kullanici_id (CASCADE)</text>
+    <text class="uk" x="496" y="473">UK</text><text class="fld" x="516" y="473">anahtar_ozeti (SHA-256)</text>
+    <text class="fld" x="516" y="490">ad · onek(14) · son_kull</text>
+  </g>
+
+  <!-- TABLO 8: TEKRARLAYAN_ISLEMLER -->
+  <g filter="url(#ts)">
+    <rect x="702" y="184" width="174" height="170" rx="8" fill="#ffffff" stroke="#1f6f50" stroke-width="1.4"/>
+    <rect x="702" y="184" width="174" height="24" rx="8" fill="#1f6f50"/>
+    <rect x="702" y="198" width="174" height="10" fill="#1f6f50"/>
+    <text class="tbl-hdr" x="789" y="200" text-anchor="middle">TEKRARLAYAN_ISLEMLER</text>
+    <text class="pk" x="711" y="225">PK</text><text class="fld" x="731" y="225">id : int</text>
+    <text class="fk" x="711" y="242">FK</text><text class="fld" x="731" y="242">uid, hesap_id, kat_id</text>
+    <text class="fld" x="731" y="259">tutar_kurus &gt; 0</text>
+    <text class="fld" x="731" y="276">gun (1-31) · etkin</text>
+    <text class="fld" x="731" y="293">baslangic_ayi · bitis?</text>
+    <text class="fld" x="731" y="310">son_uretilen_ay?</text>
+    <text class="fld" x="731" y="327">aciklama : str</text>
+  </g>
+
+  <!-- KISIT NOTU -->
+  <rect x="712" y="398" width="164" height="112" rx="8" fill="#e7f1ec" stroke="#b9d4c6"/>
+  <text class="note-t" x="724" y="420">Önemli Kısıtlar</text>
+  <text class="note-b" x="724" y="439">• Tüm tutarlar int kuruş</text>
+  <text class="note-b" x="724" y="456">• Otomatik işlem eşlenemez</text>
+  <text class="note-b" x="724" y="473">• Savepoint çift üretim engeli</text>
+  <text class="note-b" x="724" y="490">• Ham PAT DB’ye yazılmaz</text>
+
+  <!-- TABLO 9: ASISTAN_OTURUMLARI -->
+  <g filter="url(#ts)">
+    <rect x="920" y="58" width="208" height="110" rx="8" fill="#ffffff" stroke="#1f6f50" stroke-width="1.4"/>
+    <rect x="920" y="58" width="208" height="24" rx="8" fill="#1f6f50"/>
+    <rect x="920" y="72" width="208" height="10" fill="#1f6f50"/>
+    <text class="tbl-hdr" x="1024" y="74" text-anchor="middle">ASISTAN_OTURUMLARI</text>
+    <text class="pk" x="930" y="99">PK</text><text class="fld" x="950" y="99">id : UUID (thread_id)</text>
+    <text class="fk" x="930" y="116">FK</text><text class="fld" x="950" y="116">kullanici_id (CASCADE)</text>
+    <text class="fld" x="950" y="133">baslik (max 160)</text>
+    <text class="fld" x="950" y="150">olusturulma / guncellenme</text>
+  </g>
+
+  <!-- TABLO 10: ASISTAN_MESAJLARI -->
+  <g filter="url(#ts)">
+    <rect x="920" y="204" width="208" height="162" rx="8" fill="#ffffff" stroke="#1f6f50" stroke-width="1.4"/>
+    <rect x="920" y="204" width="208" height="24" rx="8" fill="#1f6f50"/>
+    <rect x="920" y="218" width="208" height="10" fill="#1f6f50"/>
+    <text class="tbl-hdr" x="1024" y="220" text-anchor="middle">ASISTAN_MESAJLARI</text>
+    <text class="pk" x="930" y="245">PK</text><text class="fld" x="950" y="245">id : int</text>
+    <text class="fk" x="930" y="262">FK</text><text class="fld" x="950" y="262">oturum_id (CASCADE)</text>
+    <text class="fk" x="930" y="279">FK</text><text class="fld" x="950" y="279">kullanici_id (CASCADE)</text>
+    <text class="fld" x="950" y="296">rol (kullanici|asistan)</text>
+    <text class="fld" x="950" y="313">icerik : text</text>
+    <text class="fld" x="950" y="330">iz_ozeti_json?</text>
+    <text class="fld" x="950" y="347">eylem_taslagi / durumu</text>
+  </g>
+
+  <!-- AYRI DB: budgie_asistan_checkpoint.db -->
+  <g filter="url(#ts)">
+    <rect x="920" y="404" width="208" height="98" rx="8" fill="#f5f7f4" stroke="#4f6058" stroke-width="1.5" stroke-dasharray="5,3"/>
+    <rect x="920" y="404" width="208" height="26" rx="8" fill="#4f6058"/>
+    <rect x="920" y="418" width="208" height="12" fill="#4f6058"/>
+    <text class="tbl-hdr" x="1024" y="421" text-anchor="middle">checkpoint.db (Ayrı SQLite)</text>
+    <text class="fld" x="932" y="447">• checkpoints (thread_id)</text>
+    <text class="fld" x="932" y="465">• writes (HITL durumu)</text>
+    <text class="note-b" x="932" y="486">Kilit &amp; şema izolasyonu</text>
+  </g>
+</svg>

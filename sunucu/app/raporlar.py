@@ -1,3 +1,4 @@
+import calendar
 from datetime import date
 from typing import Annotated, Literal
 
@@ -34,6 +35,16 @@ def ay_araligi_coz(ay: str) -> tuple[date, date]:
     baslangic = date(yil, ay_no, 1)
     bitis_haric = date(yil + 1, 1, 1) if ay_no == 12 else date(yil, ay_no + 1, 1)
     return baslangic, bitis_haric
+
+
+def ay_kaydir(ay: str, fark: int) -> str:
+    """YYYY-AA biçimindeki ayı verilen ay farkı kadar ileri veya geri kaydırır."""
+    baslangic, _ = ay_araligi_coz(ay)
+    toplam_ay = baslangic.year * 12 + (baslangic.month - 1) + fark
+    yeni_yil, yeni_ay_sifirli = divmod(toplam_ay, 12)
+    if yeni_yil < 1:
+        raise HTTPException(status_code=422, detail="Ay aralığı geçersiz")
+    return f"{yeni_yil:04d}-{yeni_ay_sifirli + 1:02d}"
 
 
 def butce_doluluk_durumu(harcanan_kurus: int, sinir_kurus: int) -> tuple[int, ButceDurumTuru]:
@@ -80,6 +91,33 @@ class AylikRaporCiktisi(CamelModel):
     islem_sayisi: int
     kategori_harcamalari: list[KategoriHarcamaCiktisi]
     butce_durumlari: list[ButceDurumuCiktisi]
+
+
+class AylikTrendNoktasiCiktisi(CamelModel):
+    """Çok aylık trend grafiğindeki tek bir aya ait gelir, gider ve net toplam."""
+
+    ay: str
+    toplam_gelir_kurus: int
+    toplam_gider_kurus: int
+    net_kurus: int
+
+
+class GunlukHarcamaNoktasiCiktisi(CamelModel):
+    """Seçili aydaki tek bir güne ait harcama ve ay başından kümülatif gider."""
+
+    tarih: str
+    gun: int
+    gider_kurus: int
+    kumulatif_gider_kurus: int
+
+
+class GrafikRaporuCiktisi(CamelModel):
+    """Özet ekranı zaman serisi grafikleri için çok aylık trend ve günlük harcama serisi."""
+
+    ay: str
+    ay_sayisi: int
+    aylik_trend: list[AylikTrendNoktasiCiktisi]
+    gunluk_harcamalar: list[GunlukHarcamaNoktasiCiktisi]
 
 
 class RaporServisi:
@@ -195,6 +233,87 @@ class RaporServisi:
             butce_durumlari=butce_durumlari,
         )
 
+    def grafik_ozeti(self, ay: str, ay_sayisi: int = 6) -> GrafikRaporuCiktisi:
+        secili_baslangic, secili_bitis_haric = ay_araligi_coz(ay)
+        ay_listesi = [ay_kaydir(ay, fark) for fark in range(-(ay_sayisi - 1), 1)]
+        trend_baslangic, _ = ay_araligi_coz(ay_listesi[0])
+
+        ay_ifadesi = func.strftime("%Y-%m", Islem.tarih)
+        trend_satirlari = self.oturum.execute(
+            select(
+                ay_ifadesi.label("ay"),
+                Kategori.tur.label("kategori_tur"),
+                func.coalesce(func.sum(Islem.tutar_kurus), 0).label("toplam_kurus"),
+            )
+            .join(Kategori, Islem.kategori_id == Kategori.id)
+            .where(
+                Islem.kullanici_id == self.kullanici_id,
+                Islem.eslendi.is_(False),
+                Islem.tarih >= trend_baslangic,
+                Islem.tarih < secili_bitis_haric,
+            )
+            .group_by(ay_ifadesi, Kategori.tur)
+        ).all()
+
+        ay_toplamlari: dict[str, dict[str, int]] = {
+            donem: {"gelir": 0, "gider": 0} for donem in ay_listesi
+        }
+        for donem, kategori_tur, toplam_kurus in trend_satirlari:
+            if donem in ay_toplamlari and kategori_tur in ("gelir", "gider"):
+                ay_toplamlari[donem][kategori_tur] = int(toplam_kurus)
+
+        aylik_trend = [
+            AylikTrendNoktasiCiktisi(
+                ay=donem,
+                toplam_gelir_kurus=ay_toplamlari[donem]["gelir"],
+                toplam_gider_kurus=ay_toplamlari[donem]["gider"],
+                net_kurus=ay_toplamlari[donem]["gelir"] - ay_toplamlari[donem]["gider"],
+            )
+            for donem in ay_listesi
+        ]
+
+        gunluk_satirlari = self.oturum.execute(
+            select(
+                Islem.tarih.label("tarih"),
+                func.coalesce(func.sum(Islem.tutar_kurus), 0).label("gider_kurus"),
+            )
+            .join(Kategori, Islem.kategori_id == Kategori.id)
+            .where(
+                Islem.kullanici_id == self.kullanici_id,
+                Islem.eslendi.is_(False),
+                Kategori.tur == "gider",
+                Islem.tarih >= secili_baslangic,
+                Islem.tarih < secili_bitis_haric,
+            )
+            .group_by(Islem.tarih)
+        ).all()
+
+        gun_haritasi: dict[date, int] = {
+            tarih_degeri: int(gider_kurus) for tarih_degeri, gider_kurus in gunluk_satirlari
+        }
+        son_gun = calendar.monthrange(secili_baslangic.year, secili_baslangic.month)[1]
+        gunluk_harcamalar: list[GunlukHarcamaNoktasiCiktisi] = []
+        kumulatif = 0
+        for gun_no in range(1, son_gun + 1):
+            gun_tarihi = date(secili_baslangic.year, secili_baslangic.month, gun_no)
+            gun_gideri = gun_haritasi.get(gun_tarihi, 0)
+            kumulatif += gun_gideri
+            gunluk_harcamalar.append(
+                GunlukHarcamaNoktasiCiktisi(
+                    tarih=gun_tarihi.isoformat(),
+                    gun=gun_no,
+                    gider_kurus=gun_gideri,
+                    kumulatif_gider_kurus=kumulatif,
+                )
+            )
+
+        return GrafikRaporuCiktisi(
+            ay=ay,
+            ay_sayisi=ay_sayisi,
+            aylik_trend=aylik_trend,
+            gunluk_harcamalar=gunluk_harcamalar,
+        )
+
 
 def rapor_servisi_getir(
     oturum: Annotated[Session, Depends(veritabani_oturumu)],
@@ -214,3 +333,16 @@ def aylik_rapor_getir(
 
     TekrarlayanIslemServisi(servis.oturum, servis.kullanici_id).vadesi_gelenleri_uret()
     return servis.aylik_ozet(ay)
+
+
+@router.get("/grafikler", response_model=GrafikRaporuCiktisi)
+def grafik_raporu_getir(
+    servis: Annotated[RaporServisi, Depends(rapor_servisi_getir)],
+    ay: Annotated[str, Query()],
+    ay_sayisi: Annotated[int, Query(alias="aySayisi", ge=2, le=12)] = 6,
+) -> GrafikRaporuCiktisi:
+    """Seçili ay için çok aylık gelir/gider/net trendi ve günlük kümülatif gider serisini döndürür."""
+    from .tekrarlayan import TekrarlayanIslemServisi
+
+    TekrarlayanIslemServisi(servis.oturum, servis.kullanici_id).vadesi_gelenleri_uret()
+    return servis.grafik_ozeti(ay=ay, ay_sayisi=ay_sayisi)

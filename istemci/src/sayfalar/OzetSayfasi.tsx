@@ -2,11 +2,15 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { hesaplariGetir } from '../api/hesaplar'
 import { ApiHatasi } from '../api/istemci'
-import { aylikRaporGetir } from '../api/raporlar'
+import { aylikRaporGetir, grafikRaporuGetir } from '../api/raporlar'
 import { ButceCubugu } from '../bilesenler/ButceCubugu'
+import { AylikTrendGrafigi } from '../bilesenler/grafikler/AylikTrendGrafigi'
+import { ButceKarsilastirmaGrafigi } from '../bilesenler/grafikler/ButceKarsilastirmaGrafigi'
+import { GunlukHarcamaGrafigi } from '../bilesenler/grafikler/GunlukHarcamaGrafigi'
+import { KategoriDagilimGrafigi } from '../bilesenler/grafikler/KategoriDagilimGrafigi'
 import { useOturum } from '../kancalar/useOturum'
 import type { Hesap } from '../tipler/hesap'
-import type { AylikRapor } from '../tipler/rapor'
+import type { AylikRapor, GrafikRaporu } from '../tipler/rapor'
 import { kurustanTlBicimle } from '../yardimcilar/para'
 import {
   ayEtiketiBicimle,
@@ -25,6 +29,12 @@ interface HesapDurumu {
 interface RaporDurumu {
   anahtar: string
   rapor: AylikRapor | null
+  hata: string | null
+}
+
+interface GrafikDurumu {
+  anahtar: string
+  grafikler: GrafikRaporu | null
   hata: string | null
 }
 
@@ -49,6 +59,11 @@ export function OzetSayfasi() {
   const [raporDurumu, setRaporDurumu] = useState<RaporDurumu>({
     anahtar: '',
     rapor: null,
+    hata: null,
+  })
+  const [grafikDurumu, setGrafikDurumu] = useState<GrafikDurumu>({
+    anahtar: '',
+    grafikler: null,
     hata: null,
   })
 
@@ -124,8 +139,46 @@ export function OzetSayfasi() {
     }
   }, [belirtec, aktifAy, raporAnahtari])
 
+  useEffect(() => {
+    if (!belirtec || !ayGecerli) {
+      return
+    }
+
+    let iptal = false
+    grafikRaporuGetir(belirtec, aktifAy, 6)
+      .then((yanit) => {
+        if (!iptal) {
+          setGrafikDurumu({
+            anahtar: raporAnahtari,
+            grafikler: yanit,
+            hata: null,
+          })
+        }
+      })
+      .catch((yakalanan) => {
+        if (iptal) {
+          return
+        }
+        const mesaj =
+          yakalanan instanceof ApiHatasi
+            ? yakalanan.ayrinti
+            : 'Grafik verileri yüklenirken hata oluştu.'
+        setGrafikDurumu({
+          anahtar: raporAnahtari,
+          grafikler: null,
+          hata: mesaj,
+        })
+      })
+
+    return () => {
+      iptal = true
+    }
+  }, [belirtec, aktifAy, ayGecerli, raporAnahtari])
+
   const hesapYukleniyor = Boolean(belirtec) && hesapDurumu.anahtar !== hesapAnahtari
   const raporYukleniyor = Boolean(belirtec) && raporDurumu.anahtar !== raporAnahtari
+  const grafikYukleniyor =
+    Boolean(belirtec) && ayGecerli && grafikDurumu.anahtar !== raporAnahtari
 
   const toplamBakiyeKurus = useMemo(
     () =>
@@ -148,6 +201,15 @@ export function OzetSayfasi() {
   }
 
   const rapor = raporDurumu.rapor
+  const grafikler = grafikDurumu.grafikler
+  const aktifAyEtiketi = ayGecerli ? ayEtiketiBicimle(aktifAy) : aktifAy
+  const toplamButceSiniriKurus = useMemo(
+    () =>
+      rapor
+        ? rapor.butceDurumlari.reduce((toplam, b) => toplam + b.sinirKurus, 0)
+        : 0,
+    [rapor],
+  )
   const netSinifi =
     rapor && rapor.netKurus < 0
       ? 'tutar-gider'
@@ -248,6 +310,49 @@ export function OzetSayfasi() {
               </strong>
             </article>
           </div>
+
+          <div className="grafik-izgara">
+            <KategoriDagilimGrafigi
+              kategoriHarcamalari={rapor.kategoriHarcamalari}
+              toplamGiderKurus={rapor.toplamGiderKurus}
+              aySinirlari={aySinirlari}
+              ayEtiketi={aktifAyEtiketi}
+            />
+            <ButceKarsilastirmaGrafigi
+              butceDurumlari={rapor.butceDurumlari}
+              aktifAy={rapor.ay}
+              ayEtiketi={aktifAyEtiketi}
+            />
+          </div>
+
+          {grafikYukleniyor ? (
+            <article className="kart" role="status" aria-live="polite">
+              <p>Trend ve günlük harcama grafikleri yükleniyor...</p>
+            </article>
+          ) : grafikDurumu.hata ? (
+            <article className="kart hata-kutu" role="alert">
+              <h2>Grafik verileri yüklenemedi</h2>
+              <p>{grafikDurumu.hata}</p>
+              <div className="form-dugmeler">
+                <button
+                  type="button"
+                  className="dugme ikincil"
+                  onClick={() => setYenileSayaci((s) => s + 1)}
+                >
+                  Tekrar dene
+                </button>
+              </div>
+            </article>
+          ) : grafikler ? (
+            <>
+              <AylikTrendGrafigi aylikTrend={grafikler.aylikTrend} />
+              <GunlukHarcamaGrafigi
+                gunlukHarcamalar={grafikler.gunlukHarcamalar}
+                toplamButceSiniriKurus={toplamButceSiniriKurus}
+                ayEtiketi={aktifAyEtiketi}
+              />
+            </>
+          ) : null}
 
           <article className="kart" aria-labelledby="kategori-harcama-basligi">
             <div className="alan-baslik-satir">

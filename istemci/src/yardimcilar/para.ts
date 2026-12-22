@@ -7,6 +7,23 @@ export function kurustanTlBicimle(kurus: number): string {
   return `${tlBicimleyici.format(kurus / 100)} TL`
 }
 
+const kisaSayiBicimleyici = new Intl.NumberFormat('tr-TR', {
+  maximumFractionDigits: 1,
+})
+
+export function kurustanKisaTlBicimle(kurus: number): string {
+  const tl = kurus / 100
+  const mutlak = Math.abs(tl)
+  const isaret = tl < 0 ? '-' : ''
+  if (mutlak >= 1_000_000) {
+    return `${isaret}${kisaSayiBicimleyici.format(mutlak / 1_000_000)} Mn`
+  }
+  if (mutlak >= 1_000) {
+    return `${isaret}${kisaSayiBicimleyici.format(mutlak / 1_000)} B`
+  }
+  return `${isaret}${Math.round(mutlak)} ₺`
+}
+
 export function kurustanGirdiMetnine(kurus: number): string {
   const eksi = kurus < 0 ? '-' : ''
   const mutlak = Math.abs(kurus)
