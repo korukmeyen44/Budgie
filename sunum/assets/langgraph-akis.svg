@@ -27,7 +27,6 @@
     </marker>
   </defs>
 
-  <rect class="bg" x="0" y="0" width="1120" height="460" rx="16" stroke="#d5ddd7" stroke-width="1.5"/>
   <text class="title" x="28" y="32">Adaptive Supervisor Çoklu Ajan Grafı (LangGraph + HITL)</text>
   <text class="sub" x="28" y="50">Hızlı yönlendirme ve uzman araç çağrıları Gemini Hydrogen ile; derin sentez Gemini Helium ile yürütülür. Yazma adımları insan onayı olmadan çalışmaz.</text>
 

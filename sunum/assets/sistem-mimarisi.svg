@@ -27,7 +27,6 @@
     </marker>
   </defs>
 
-  <rect class="bg" x="0" y="0" width="1120" height="500" rx="16" stroke="#d5ddd7" stroke-width="1.5"/>
 
   <!-- Katman seritleri -->
   <!-- 1: Istemci -->

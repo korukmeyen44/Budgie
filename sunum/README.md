@@ -1,10 +1,10 @@
 # Budgie — Teknik Mimari Sunumu
 
-Bu klasör, **sıfır dış bağımlılıklı (çevrimdışı / zero-CDN)**, 16 slaytlık web tabanlı teknik sunumu ve özel vektörel SVG diyagramlarını içerir.
+Bu klasör, **sıfır dış bağımlılıklı (çevrimdışı / zero-CDN)**, 15 slaytlık web tabanlı teknik sunumu ve özel vektörel SVG diyagramlarını içerir.
 
 ## Dosya Yapısı
 
-- `index.html` — 16 slaytlık ana sunum ve konuşmacı notları
+- `index.html` — 15 slaytlık ana sunum ve konuşmacı notları
 - `styles.css` — Budgie arayüz paletiyle uyumlu stil ve yatay PDF yazdırma kuralları
 - `app.js` — Klavye/dokunmatik gezinme, slayt haritası, not paneli ve diyagram büyütme
 - `assets/uctan-uca-akis.svg` — Banka dökümü → analiz → AI/MCP uçtan uca akışı
@@ -31,7 +31,7 @@ Bu klasör, **sıfır dış bağımlılıklı (çevrimdışı / zero-CDN)**, 16 
 | `←` / `↑` / `PageUp` | Önceki slayt |
 | `Home` / `End` | İlk / son slayt |
 | `N` | Konuşmacı notlarını aç / kapat |
-| `G` | 16 slaytlık genel görünüm haritasını aç / kapat |
+| `G` | 15 slaytlık genel görünüm haritasını aç / kapat |
 | `F` | Tam ekran aç / kapat |
 | `Esc` | Açık modalı veya not panelini kapat |
 | *Diyagrama tıklama* | SVG diyagramını tam boyutta büyüt |

@@ -22,8 +22,44 @@
   const lightboxImg = document.getElementById('lightboxImg');
   const lightboxTitle = document.getElementById('lightboxTitle');
   const lightboxCloseBtn = document.getElementById('lightboxCloseBtn');
+  const coverLogoStage = document.getElementById('coverLogoStage');
 
   let currentIndex = 0;
+  let coverLaunching = false;
+  let coverLaunchTimer = null;
+
+  const COVER_LAUNCH_DURATION_MS = 1050;
+
+  function resetCoverLaunch() {
+    if (coverLaunchTimer) {
+      clearTimeout(coverLaunchTimer);
+      coverLaunchTimer = null;
+    }
+    coverLaunching = false;
+    coverLogoStage?.classList.remove('is-launching');
+  }
+
+  function nextSlide() {
+    if (currentIndex === 0 && coverLogoStage && total > 1) {
+      if (coverLaunching) {
+        // İkinci kez basılırsa animasyonu beklemeden hemen 2. slayta geç
+        resetCoverLaunch();
+        goToSlide(1);
+        return;
+      }
+      coverLaunching = true;
+      coverLogoStage.classList.remove('is-launching');
+      // Reflow ile animasyonu baştan tetikle
+      void coverLogoStage.offsetWidth;
+      coverLogoStage.classList.add('is-launching');
+      coverLaunchTimer = setTimeout(() => {
+        resetCoverLaunch();
+        goToSlide(1);
+      }, COVER_LAUNCH_DURATION_MS);
+      return;
+    }
+    goToSlide(currentIndex + 1);
+  }
 
   function pad(num) {
     return String(num).padStart(2, '0');
@@ -70,6 +106,7 @@
 
   function goToSlide(index, updateHash = true) {
     if (total === 0) return;
+    resetCoverLaunch();
     currentIndex = Math.max(0, Math.min(total - 1, index));
 
     slides.forEach((slide, idx) => {
@@ -172,7 +209,7 @@
 
   // Opsiyonel kontrol çubuğu dinleyicileri
   prevBtn?.addEventListener('click', () => goToSlide(currentIndex - 1));
-  nextBtn?.addEventListener('click', () => goToSlide(currentIndex + 1));
+  nextBtn?.addEventListener('click', () => nextSlide());
   notesBtn?.addEventListener('click', toggleNotes);
   notesCloseBtn?.addEventListener('click', closeNotes);
   overviewBtn?.addEventListener('click', toggleOverview);
@@ -225,7 +262,7 @@
       case 'PageDown':
       case ' ':
         e.preventDefault();
-        goToSlide(currentIndex + 1);
+        nextSlide();
         break;
       case 'ArrowLeft':
       case 'ArrowUp':
@@ -280,7 +317,7 @@
       const dx = e.changedTouches[0].clientX - touchStartX;
       touchStartX = null;
       if (Math.abs(dx) > 55) {
-        if (dx < 0) goToSlide(currentIndex + 1);
+        if (dx < 0) nextSlide();
         else goToSlide(currentIndex - 1);
       }
     },

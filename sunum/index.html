@@ -19,30 +19,43 @@
             <span class="cover-course">2026–2027 Güz Dönemi</span>
           </div>
 
-          <div class="cover-body">
-            <span class="cover-kicker">Dönem Projesi · Teknik Mimari Sunumu</span>
-            <h1 class="cover-title">Budgie: Çoklu Hesap Takibi, Çoklu Ajan AI Asistan ve MCP Katmanı</h1>
-            <p class="cover-subtitle">
-              Birden fazla banka, nakit ve kredi hesabını tek merkezde birleştiren; modüler monolit FastAPI + React
-              mimarisi üzerine kurulu, LangGraph ve salt-okunur MCP destekli kişisel finans uygulaması.
-            </p>
+          <div class="cover-hero">
+            <div class="cover-body">
+              <span class="cover-kicker">Dönem Projesi · Teknik Mimari Sunumu</span>
+              <h1 class="cover-title">Budgie: Çoklu Hesap Takibi, Çoklu Ajan AI Asistan ve MCP Katmanı</h1>
+              <p class="cover-subtitle">
+                Birden fazla banka, nakit ve kredi hesabını tek merkezde birleştiren; modüler monolit FastAPI + React
+                mimarisi üzerine kurulu, LangGraph ve salt-okunur MCP destekli kişisel finans uygulaması.
+              </p>
 
-            <div class="cover-stats">
-              <div class="stat-card">
-                <div class="stat-value">10 Modül</div>
-                <div class="stat-label">Modüler Monolit Mimari</div>
+              <div class="cover-stats">
+                <div class="stat-card">
+                  <div class="stat-value">10 Modül</div>
+                  <div class="stat-label">Modüler Monolit Mimari</div>
+                </div>
+                <div class="stat-card">
+                  <div class="stat-value">10 Tablo</div>
+                  <div class="stat-label">+ İzole Checkpoint DB</div>
+                </div>
+                <div class="stat-card">
+                  <div class="stat-value">11 Araç</div>
+                  <div class="stat-label">8 Ortak + 3 HITL Taslak</div>
+                </div>
+                <div class="stat-card">
+                  <div class="stat-value">159 Test</div>
+                  <div class="stat-label">pytest + CI/CD Doğrulama</div>
+                </div>
               </div>
-              <div class="stat-card">
-                <div class="stat-value">10 Tablo</div>
-                <div class="stat-label">+ İzole Checkpoint DB</div>
+            </div>
+
+            <div class="cover-logo-stage" id="coverLogoStage">
+              <div class="logo-coin-wrap">
+                <img class="logo-coin" src="assets/budgie-coin.png" alt="" />
               </div>
-              <div class="stat-card">
-                <div class="stat-value">11 Araç</div>
-                <div class="stat-label">8 Ortak + 3 HITL Taslak</div>
-              </div>
-              <div class="stat-card">
-                <div class="stat-value">159 Test</div>
-                <div class="stat-label">pytest + CI/CD Doğrulama</div>
+              <div class="logo-bird-wrap">
+                <img class="logo-wing-far" src="assets/budgie-wing.png" alt="" aria-hidden="true" />
+                <img class="logo-bird" src="assets/budgie-bird.png" alt="Budgie logosu" />
+                <img class="logo-wing-near" src="assets/budgie-wing.png" alt="" aria-hidden="true" />
               </div>
             </div>
           </div>
@@ -882,7 +895,7 @@
                   <li>256-bit <code>bg_mcp_</code> PAT + <code>hmac.compare_digest</code>.</li>
                 </ul>
                 <div class="card-visual card-visual--sm">
-                  <svg viewBox="0 0 240 48" aria-hidden="true">
+                  <svg viewBox="66 4 120 42" aria-hidden="true">
                     <path d="M98 8 L118 14 V26 C118 35 109 41 98 44 C87 41 78 35 78 26 V14 Z" fill="#e7f1ec" stroke="#1f6f50" stroke-width="1.6"/>
                     <polyline points="90,25 96,31 107,19" fill="none" stroke="#1f6f50" stroke-width="2.2" stroke-linecap="round"/>
                     <circle cx="144" cy="26" r="7" fill="#ffffff" stroke="#1f6f50" stroke-width="1.8"/>
@@ -901,7 +914,7 @@
                   <li>DNS rebinding engeli (<code>MCP_IZINLI_HOSTLAR</code>).</li>
                 </ul>
                 <div class="card-visual card-visual--sm">
-                  <svg viewBox="0 0 240 48" aria-hidden="true">
+                  <svg viewBox="58 4 126 38" aria-hidden="true">
                     <rect x="66" y="10" width="66" height="28" rx="6" fill="#e7f1ec" stroke="#1f6f50" stroke-width="1.5"/>
                     <text x="99" y="28" text-anchor="middle" font-family="monospace" font-size="9" font-weight="700" fill="#17573e">CHECK &gt; 0</text>
                     <rect x="148" y="18" width="26" height="20" rx="4" fill="#17573e"/>
@@ -919,7 +932,7 @@
                   <li>Yapılandırılmış <code>app.mcp_sunucu</code> olay günlükleri.</li>
                 </ul>
                 <div class="card-visual card-visual--sm">
-                  <svg viewBox="0 0 240 48" aria-hidden="true">
+                  <svg viewBox="28 4 184 42" aria-hidden="true">
                     <line x1="36" y1="26" x2="204" y2="26" stroke="#1f6f50" stroke-width="2"/>
                     <circle cx="56" cy="26" r="6" fill="#1f6f50"/>
                     <circle cx="120" cy="26" r="6" fill="#ffffff" stroke="#1f6f50" stroke-width="2"/>
@@ -939,7 +952,7 @@
                   <li>CSP, <code>X-Frame-Options: DENY</code>, <code>no-store</code>, loglarda PAT maskeleme.</li>
                 </ul>
                 <div class="card-visual card-visual--sm">
-                  <svg viewBox="0 0 240 48" aria-hidden="true">
+                  <svg viewBox="32 6 178 36" aria-hidden="true">
                     <rect x="40" y="15" width="96" height="18" rx="5" fill="#fdf2f2" stroke="#e7b5b5" stroke-width="1.3"/>
                     <line x1="50" y1="24" x2="124" y2="24" stroke="#9f2424" stroke-width="5" stroke-dasharray="10,5" stroke-linecap="round" opacity="0.45"/>
                     <rect x="148" y="12" width="54" height="24" rx="12" fill="#9f2424"/>
@@ -956,7 +969,7 @@
                   <li>Oturum kilidi (<code>409</code>), adım limiti ve 60 sn zaman aşımı.</li>
                 </ul>
                 <div class="card-visual card-visual--sm">
-                  <svg viewBox="0 0 240 48" aria-hidden="true">
+                  <svg viewBox="46 6 154 36" aria-hidden="true">
                     <path d="M58 36 A28 28 0 0 1 114 36" fill="none" stroke="#fef3c7" stroke-width="6"/>
                     <path d="M58 36 A28 28 0 0 1 106 17" fill="none" stroke="#b45309" stroke-width="6" stroke-linecap="round"/>
                     <line x1="86" y1="36" x2="104" y2="20" stroke="#92400e" stroke-width="2.2" stroke-linecap="round"/>
@@ -975,7 +988,7 @@
                   <li><code>react-markdown</code> ham HTML kapalı (XSS engeli).</li>
                 </ul>
                 <div class="card-visual card-visual--sm">
-                  <svg viewBox="0 0 240 48" aria-hidden="true">
+                  <svg viewBox="26 4 192 40" aria-hidden="true">
                     <rect x="34" y="12" width="106" height="24" rx="6" fill="#ffffff" stroke="#1f6f50" stroke-width="1.5"/>
                     <text x="87" y="28" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#17573e">&lt;veri&gt;...&lt;/veri&gt;</text>
                     <line x1="154" y1="8" x2="154" y2="40" stroke="#9f2424" stroke-width="2.5" stroke-dasharray="4,3"/>
@@ -1085,113 +1098,7 @@
           </aside>
         </section>
 
-        <!-- SLAYT 15: TEST, KISITLAR VE DOCKER / CI -->
-        <section class="slide" data-title="Test, Kısıtlar ve Docker / CI">
-          <header class="slide-header">
-            <div>
-              <div class="slide-eyebrow">Kalite Güvencesi &amp; Dağıtım</div>
-              <h2 class="slide-title">Test Kapsamı, Canlı LLM Kısıtı ve Docker / CI Hattı</h2>
-              <p class="slide-lead">Çekirdek sistem 159 otomatik testle doğrulandı; canlı LLM testlerindeki kota kısıtı şeffafça belgelendi.</p>
-            </div>
-            <span class="slide-tag">159 Test · CI/CD</span>
-          </header>
-
-          <div class="slide-body">
-            <div class="grid-3" style="flex: 1;">
-              <article class="card card--white">
-                <h3><span class="card-num">1</span>Arka Uç Test Paketi (<code>pytest</code>)</h3>
-                <ul class="clean-list">
-                  <li><strong>Toplam 159 test</strong> (20 test dosyası).</li>
-                  <li>Yetki ayrımı (<code>401 / 403</code>) ve IDOR (<code>404</code>) doğrulamaları.</li>
-                  <li>Çakışma ve kısıt testleri (<code>409 / 422</code>, tek-SQL, <code>UNIQUE</code>).</li>
-                  <li>STRIDE güvenlik, CSV formül, tekrarlayan ve <code>mcp</code> testleri.</li>
-                  <li>Asistan araç, graf ve API katmanları çevrimdışı/mock testlerle kapsandı.</li>
-                </ul>
-                <div class="card-visual">
-                  <svg viewBox="0 0 260 72" aria-hidden="true">
-                    <rect x="20" y="20" width="160" height="14" rx="7" fill="#e7f1ec"/>
-                    <rect x="20" y="20" width="160" height="14" rx="7" fill="#1f6f50"/>
-                    <text x="100" y="50" text-anchor="middle" font-family="monospace" font-size="10" font-weight="700" fill="#17573e">20 dosya · 159 geçti</text>
-                    <circle cx="216" cy="34" r="20" fill="#1f6f50"/>
-                    <polyline points="207,35 214,42 226,27" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-                  </svg>
-                </div>
-              </article>
-
-              <article class="card card--amber">
-                <h3><span class="card-num card-num--amber">!</span>Bilinen Kısıt: Canlı LLM Testleri</h3>
-                <p>
-                  <strong>Gemini API kredilerinin hızlı tükenmesi nedeniyle</strong> canlı LLM entegrasyon testleri
-                  sınırlı sayıda çalıştırılabildi.
-                </p>
-                <ul class="clean-list">
-                  <li>Günlük CI çalıştırmalarında canlı LLM çağrıları varsayılan olarak atlanır (<code>-m "not canli_llm"</code>).</li>
-                  <li><strong>Telafi stratejisi:</strong> İş mantığı, yönlendirme akışı, HITL onay kapısı ve sayısal doğrulama tamamen çevrimdışı/sahte model yanıtlarıyla test edildi.</li>
-                  <li>Ayrıca <code>/mcp</code> katmanı sıfır Gemini kredisiyle uçtan uca test edilebildi.</li>
-                </ul>
-                <div class="card-visual">
-                  <svg viewBox="0 0 260 72" aria-hidden="true">
-                    <rect x="24" y="20" width="90" height="22" rx="5" fill="#ffffff" stroke="#b45309" stroke-width="1.6"/>
-                    <rect x="29" y="25" width="22" height="12" rx="2" fill="#b45309"/>
-                    <rect x="114" y="27" width="6" height="8" rx="1.5" fill="#b45309"/>
-                    <text x="72" y="57" text-anchor="middle" font-family="system-ui, sans-serif" font-size="9" font-weight="700" fill="#92400e">Düşük API Kota</text>
-                    <path d="M188 14 L216 21 V36 C216 48 203 55 188 59 C173 55 160 48 160 36 V21 Z" fill="#fef3c7" stroke="#b45309" stroke-width="1.6"/>
-                    <text x="188" y="40" text-anchor="middle" font-family="monospace" font-size="9" font-weight="800" fill="#92400e">MOCK</text>
-                  </svg>
-                </div>
-              </article>
-
-              <article class="card card--primary">
-                <h3><span class="card-num">3</span>Ön Yüz &amp; Dağıtım (CI/CD)</h3>
-                <ul class="clean-list">
-                  <li><strong>Ön yüz kontrolleri:</strong> <code>npm run typecheck</code> (<code>tsc</code>), ESLint 10 ve Vite 8 derlemesi.</li>
-                  <li><strong>Docker Compose:</strong> <code>sunucu</code> (healthcheck) + Nginx <code>istemci</code> + kalıcı <code>budgie_veri</code> volume.</li>
-                  <li><strong>GitHub Actions:</strong> Her <code>push</code> / <code>PR</code>’da 3 paralel iş: <code>sunucu</code>, <code>istemci</code>, <code>docker</code>.</li>
-                </ul>
-                <div class="card-visual">
-                  <svg viewBox="0 0 260 72" aria-hidden="true">
-                    <rect x="12" y="22" width="68" height="28" rx="7" fill="#ffffff" stroke="#1f6f50" stroke-width="1.5"/>
-                    <text x="46" y="40" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="700" fill="#17573e">sunucu</text>
-                    <line x1="80" y1="36" x2="96" y2="36" stroke="#1f6f50" stroke-width="1.8"/>
-                    <rect x="96" y="22" width="68" height="28" rx="7" fill="#ffffff" stroke="#1f6f50" stroke-width="1.5"/>
-                    <text x="130" y="40" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="700" fill="#17573e">istemci</text>
-                    <line x1="164" y1="36" x2="180" y2="36" stroke="#1f6f50" stroke-width="1.8"/>
-                    <rect x="180" y="22" width="68" height="28" rx="7" fill="#17573e"/>
-                    <text x="214" y="40" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="700" fill="#ffffff">docker</text>
-                    <circle cx="76" cy="22" r="7" fill="#1f6f50"/>
-                    <polyline points="73,22 75,25 79,19" fill="none" stroke="#ffffff" stroke-width="1.6"/>
-                    <circle cx="160" cy="22" r="7" fill="#1f6f50"/>
-                    <polyline points="157,22 159,25 163,19" fill="none" stroke="#ffffff" stroke-width="1.6"/>
-                    <circle cx="244" cy="22" r="7" fill="#1f6f50"/>
-                    <polyline points="241,22 243,25 247,19" fill="none" stroke="#ffffff" stroke-width="1.6"/>
-                  </svg>
-                </div>
-              </article>
-            </div>
-
-            <div class="card card--white" style="padding: 12px 16px;">
-              <div class="strip-row" style="gap: 12px;">
-                <div class="mini-stat" style="background: #f9fbf9;">
-                  <strong>CI İşi 1 · sunucu</strong>
-                  Python 3.12 kurulumu → bağımlılıklar → <code>pytest -v</code> (159 test).
-                </div>
-                <div class="mini-stat" style="background: #f9fbf9;">
-                  <strong>CI İşi 2 · istemci</strong>
-                  Node.js 24 → <code>npm ci</code> → <code>typecheck</code> + <code>lint</code> + <code>build</code>.
-                </div>
-                <div class="mini-stat" style="background: #f9fbf9;">
-                  <strong>CI İşi 3 · docker</strong>
-                  <code>docker compose config -q</code> + tam imaj derleme doğrulaması.
-                </div>
-              </div>
-            </div>
-          </div>
-          <aside class="speaker-notes">
-            Kalite tarafında 159 otomatik pytest testimiz bulunuyor; yetki, çakışma, güvenlik, MCP ve asistan araç/graf mantığını çevrimdışı doğruluyoruz. Şeffaflık adına özellikle belirtmek isterim ki Gemini API kredileri hızlı tükendiği için canlı LLM testleri sınırlı kaldı; bu yüzden canlı çağrıları CI dışında tutup iş mantığını sahte model yanıtlarıyla test ettik. MCP katmanı ise hiçbir LLM anahtarı gerektirmediği için tam olarak test edilebildi.
-          </aside>
-        </section>
-
-        <!-- SLAYT 16: CANLI DEMO VE KAPANIŞ -->
+        <!-- SLAYT 15: CANLI DEMO VE KAPANIŞ -->
         <section class="slide" data-title="Canlı Demo Akışı ve Kapanış">
           <header class="slide-header">
             <div>
@@ -1209,7 +1116,7 @@
                 <h3>Giriş &amp; Döküm Aktarma</h3>
                 <p>JWT ile giriş, banka profiline CSV/Excel dökümü yükleme ve tekrarlayan kural çakışma eşleştirme (<code>eslendi=true</code>).</p>
                 <div class="card-visual card-visual--sm">
-                  <svg viewBox="0 0 200 50" aria-hidden="true">
+                  <svg viewBox="42 6 120 40" aria-hidden="true">
                     <path d="M52 10 H86 L96 20 V42 H52 Z" fill="#ffffff" stroke="#1f6f50" stroke-width="1.5"/>
                     <line x1="74" y1="34" x2="74" y2="21" stroke="#1f6f50" stroke-width="2" stroke-linecap="round"/>
                     <polyline points="68,26 74,20 80,26" fill="none" stroke="#1f6f50" stroke-width="2" stroke-linecap="round"/>
@@ -1225,7 +1132,7 @@
                 <h3>Analiz Ekranları</h3>
                 <p>Tek-SQL Aylık Özet raporu, kategori dağılımı ve <code>%80 / %100</code> eşikli bütçe doluluk çubukları.</p>
                 <div class="card-visual card-visual--sm">
-                  <svg viewBox="0 0 200 50" aria-hidden="true">
+                  <svg viewBox="36 8 130 38" aria-hidden="true">
                     <rect x="44" y="24" width="16" height="18" rx="3" fill="#e7f1ec" stroke="#1f6f50" stroke-width="1.2"/>
                     <rect x="66" y="14" width="16" height="28" rx="3" fill="#1f6f50"/>
                     <rect x="88" y="20" width="16" height="22" rx="3" fill="#b45309"/>
@@ -1241,7 +1148,7 @@
                 <h3>AI Asistan (HITL)</h3>
                 <p><code>/asistan</code> üzerinde derin harcama analizi, canlı SSE akışı, Analiz İzi ve kullanıcı onaylı bütçe/işlem taslağı.</p>
                 <div class="card-visual card-visual--sm">
-                  <svg viewBox="0 0 200 50" aria-hidden="true">
+                  <svg viewBox="26 6 154 38" aria-hidden="true">
                     <rect x="34" y="10" width="84" height="26" rx="8" fill="#ffffff" stroke="#1f6f50" stroke-width="1.5"/>
                     <line x1="46" y1="20" x2="104" y2="20" stroke="#1f6f50" stroke-width="2" stroke-linecap="round"/>
                     <line x1="46" y1="28" x2="86" y2="28" stroke="#b9d4c6" stroke-width="2" stroke-linecap="round"/>
@@ -1256,7 +1163,7 @@
                 <h3>Profil PAT &amp; MCP</h3>
                 <p><code>/profil</code> üzerinden <code>bg_mcp_</code> anahtarı üretme ve harici istemciden salt-okunur araç çağrısı.</p>
                 <div class="card-visual card-visual--sm">
-                  <svg viewBox="0 0 200 50" aria-hidden="true">
+                  <svg viewBox="42 8 138 36" aria-hidden="true">
                     <circle cx="58" cy="25" r="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.8"/>
                     <line x1="66" y1="25" x2="96" y2="25" stroke="#b45309" stroke-width="2.2" stroke-linecap="round"/>
                     <line x1="88" y1="25" x2="88" y2="33" stroke="#b45309" stroke-width="2"/>
@@ -1315,7 +1222,7 @@
     <div class="modal" id="overviewModal" role="dialog" aria-modal="true" aria-label="Slayt haritası">
       <div class="modal-panel">
         <div class="modal-head">
-          <h2>Slayt Haritası (16 Slayt)</h2>
+          <h2>Slayt Haritası (15 Slayt)</h2>
           <button type="button" class="ctrl-btn" id="overviewCloseBtn">Kapat (Esc)</button>
         </div>
         <div class="overview-grid" id="overviewGrid"></div>

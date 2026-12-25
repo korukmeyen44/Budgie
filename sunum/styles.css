@@ -157,9 +157,179 @@ body {
   color: var(--muted);
 }
 
-.cover-body {
+.cover-hero {
   margin: auto 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.75fr);
+  align-items: center;
+  gap: 36px;
+}
+
+.cover-body {
+  margin: 0;
   max-width: 900px;
+}
+
+/* Kapak sağ logo sahnesi & uçuş animasyonu */
+.cover-logo-stage {
+  position: relative;
+  width: min(360px, 31vw);
+  aspect-ratio: 438 / 610;
+  max-height: 62vh;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 18px 28px rgba(24, 36, 31, 0.14));
+}
+
+.logo-coin-wrap,
+.logo-bird-wrap {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  will-change: transform, opacity;
+}
+
+.logo-coin-wrap {
+  z-index: 1;
+}
+
+.logo-bird-wrap {
+  z-index: 2;
+}
+
+.logo-coin,
+.logo-bird,
+.logo-wing-near,
+.logo-wing-far {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.logo-wing-near,
+.logo-wing-far {
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.logo-wing-near {
+  z-index: 3;
+  transform-origin: 42.5% 28.9%;
+}
+
+.logo-wing-far {
+  z-index: 1;
+  transform-origin: 42.5% 28.9%;
+}
+
+.logo-bird {
+  z-index: 2;
+}
+
+/* Sonraki slayta geçerken kuşun parayı bırakıp kanat çırparak uçması ve paranın düşmesi */
+.cover-logo-stage.is-launching .logo-bird-wrap {
+  animation: budgieTakeoff 1050ms cubic-bezier(0.22, 0.68, 0.35, 1) forwards;
+}
+
+.cover-logo-stage.is-launching .logo-wing-near {
+  opacity: 1;
+  animation: wingFlapNear 160ms ease-in-out infinite;
+}
+
+.cover-logo-stage.is-launching .logo-wing-far {
+  opacity: 0.92;
+  animation: wingFlapFar 160ms ease-in-out infinite;
+}
+
+.cover-logo-stage.is-launching .logo-coin-wrap {
+  animation: coinDrop 940ms cubic-bezier(0.55, 0.06, 0.84, 0.24) 90ms forwards;
+}
+
+@keyframes budgieTakeoff {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1, 1);
+    opacity: 1;
+  }
+  10% {
+    transform: translate3d(-4px, 10px, 0) rotate(-6deg) scale(1.03, 0.95);
+    opacity: 1;
+  }
+  26% {
+    transform: translate3d(24px, -52px, 0) rotate(12deg) scale(1, 1);
+    opacity: 1;
+  }
+  44% {
+    transform: translate3d(88px, -108px, 0) rotate(15deg) scale(0.98, 0.98);
+    opacity: 1;
+  }
+  66% {
+    transform: translate3d(196px, -210px, 0) rotate(11deg) scale(0.92, 0.92);
+    opacity: 1;
+  }
+  88% {
+    transform: translate3d(340px, -310px, 0) rotate(8deg) scale(0.84, 0.84);
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate3d(440px, -390px, 0) rotate(5deg) scale(0.78, 0.78);
+    opacity: 0;
+  }
+}
+
+@keyframes wingFlapNear {
+  0% {
+    transform: rotate(-18deg) scale(1.05, 1.02);
+  }
+  45% {
+    transform: rotate(78deg) scale(1.22, 0.86);
+  }
+  100% {
+    transform: rotate(-28deg) scale(1.1, 1.06);
+  }
+}
+
+@keyframes wingFlapFar {
+  0% {
+    transform: translateX(26%) scaleX(-0.88) rotate(-14deg) scaleY(0.95);
+  }
+  45% {
+    transform: translateX(28%) scaleX(-0.96) rotate(72deg) scaleY(0.84);
+  }
+  100% {
+    transform: translateX(25%) scaleX(-0.88) rotate(-24deg) scaleY(1.02);
+  }
+}
+
+@keyframes coinDrop {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+    opacity: 1;
+  }
+  12% {
+    transform: translate3d(0, 8px, 0) rotate(-6deg);
+    opacity: 1;
+  }
+  28% {
+    transform: translate3d(-6px, 42px, 0) rotate(14deg);
+    opacity: 1;
+  }
+  65% {
+    transform: translate3d(-14px, 270px, 0) rotate(42deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-22px, 640px, 0) rotate(74deg);
+    opacity: 0;
+  }
 }
 
 .cover-kicker {
@@ -504,21 +674,20 @@ code {
 .diagram-frame {
   flex: 1;
   min-height: 0;
-  background: #f9fbf9;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 10px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
   overflow: hidden;
   cursor: zoom-in;
-  transition: border-color 180ms ease;
 }
 
 .diagram-frame:hover {
-  border-color: var(--primary);
+  border-color: transparent;
 }
 
 .diagram-frame img {
@@ -1015,61 +1184,78 @@ code {
 
 /* Kart içi minimal konu görselleri */
 .card-visual {
-  margin-top: auto;
-  padding-top: 10px;
+  flex: 1 1 auto;
+  min-height: 96px;
+  margin-top: 4px;
+  padding: 6px 0 2px;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
-  flex-shrink: 0;
 }
 
 .card-visual svg {
   width: 100%;
-  height: 88px;
-  max-height: 96px;
+  height: 100%;
+  max-height: 148px;
   display: block;
-  background: rgba(31, 111, 80, 0.04);
-  border-radius: 8px;
+  background: transparent;
+  border-radius: 0;
 }
 
-.card--amber .card-visual svg {
-  background: rgba(180, 83, 9, 0.06);
-}
-
-.card--danger .card-visual svg {
-  background: rgba(159, 36, 36, 0.05);
-}
-
-.card--primary .card-visual svg {
-  background: rgba(255, 255, 255, 0.55);
+.card-visual--sm {
+  min-height: 68px;
 }
 
 .card-visual--sm svg {
-  height: 58px;
-  max-height: 62px;
+  max-height: 96px;
+}
+
+.card-visual--lg {
+  min-height: 118px;
 }
 
 .card-visual--lg svg {
-  height: 96px;
-  max-height: 108px;
+  max-height: 168px;
 }
 
 /* Duyarlı düzenlemeler */
 @media (max-height: 760px) {
+  .card-visual {
+    min-height: 64px;
+  }
+
   .card-visual svg {
-    height: 56px;
+    max-height: 96px;
+  }
+
+  .card-visual--sm {
+    min-height: 48px;
   }
 
   .card-visual--sm svg {
-    height: 42px;
+    max-height: 68px;
+  }
+
+  .card-visual--lg {
+    min-height: 78px;
   }
 
   .card-visual--lg svg {
-    height: 66px;
+    max-height: 112px;
   }
 }
 
 @media (max-width: 1024px) {
+  .cover-hero {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+
+  .cover-logo-stage {
+    width: min(220px, 42vw);
+    max-height: 30vh;
+  }
+
   .grid-4,
   .cover-stats,
   .demo-steps,
