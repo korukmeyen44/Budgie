@@ -485,6 +485,13 @@ def test_islem_uc_noktalari_kimliksiz_401(api_istemcisi: TestClient) -> None:
     )
     assert api_istemcisi.delete("/islemler/1").status_code == 401
     assert api_istemcisi.get("/islemler/disa-aktar").status_code == 401
+    assert (
+        api_istemcisi.patch(
+            "/islemler/1/eslesme",
+            json={"eslendi": True, "tekrarlayanIslemId": None},
+        ).status_code
+        == 401
+    )
 
 
 def test_islemler_csv_disa_aktarma_e4(
