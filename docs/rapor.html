@@ -1,0 +1,945 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Budgie — WP (IST4017) Proje Raporu</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 9.5mm 10.5mm 10mm 10.5mm;
+    }
+
+    :root {
+      --bg: #ffffff;
+      --ink: #1a2421;
+      --muted: #52635d;
+      --line: #d4e0db;
+      --soft: #f2f7f5;
+      --soft-alt: #f8fbfa;
+      --brand: #0f6e56;
+      --brand-dark: #0a4d3c;
+      --brand-tint: #e4f3ee;
+      --warn: #b45309;
+      --warn-tint: #fef3c7;
+      --danger: #b91c1c;
+      --danger-tint: #fee2e2;
+      --info: #1d4ed8;
+      --info-tint: #dbeafe;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+      font-size: 7.75pt;
+      line-height: 1.34;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    /* Kapak / Üst Künye */
+    .rapor-baslik {
+      border-top: 3.5px solid var(--brand);
+      background: linear-gradient(135deg, #f0f9f5 0%, #f8fbfa 100%);
+      border-left: 1px solid var(--line);
+      border-right: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      border-radius: 5px;
+      padding: 9px 13px 8px 13px;
+      margin-bottom: 7px;
+    }
+    .rapor-ust-etiket {
+      font-size: 6.9pt;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--brand);
+      margin-bottom: 2px;
+    }
+    .rapor-baslik h1 {
+      font-size: 15.5pt;
+      line-height: 1.15;
+      margin: 0 0 2px 0;
+      color: var(--brand-dark);
+      letter-spacing: -0.01em;
+    }
+    .rapor-alt {
+      font-size: 8.2pt;
+      color: var(--muted);
+      margin: 0 0 6px 0;
+    }
+    .kunye-izgara {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      border-top: 1px solid var(--line);
+      padding-top: 5px;
+      font-size: 7.1pt;
+    }
+    .kunye-oge strong {
+      display: block;
+      font-size: 6.7pt;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 1px;
+    }
+    .kunye-oge a {
+      color: var(--brand-dark);
+      text-decoration: none;
+    }
+
+    /* Bölüm Başlıkları */
+    h2 {
+      font-size: 10.4pt;
+      color: var(--brand-dark);
+      border-bottom: 1.8px solid var(--brand);
+      padding-bottom: 2px;
+      margin: 7px 0 4.5px 0;
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+    h3 {
+      font-size: 8.4pt;
+      color: var(--brand-dark);
+      margin: 6px 0 3px 0;
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+    p {
+      margin: 0 0 4px 0;
+      text-align: left;
+    }
+    ul {
+      margin: 1.5px 0 4px 0;
+      padding-left: 15px;
+    }
+    li { margin-bottom: 1.5px; }
+
+    code {
+      font-family: Consolas, "Cascadia Code", "Courier New", monospace;
+      font-size: 6.75pt;
+      background: #eef4f1;
+      color: #0e4a3a;
+      padding: 0.3px 2.8px;
+      border-radius: 2.5px;
+    }
+
+    /* Özet Kutuları & Vurgu */
+    .kpi-serit {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      margin: 4px 0 6px 0;
+    }
+    .kpi {
+      background: var(--soft);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      padding: 4px 6px;
+      text-align: center;
+    }
+    .kpi .deger {
+      font-size: 10.8pt;
+      font-weight: 700;
+      color: var(--brand-dark);
+      line-height: 1.15;
+    }
+    .kpi .etiket {
+      font-size: 6.4pt;
+      color: var(--muted);
+      margin-top: 1px;
+    }
+
+    .vurgu-kutu {
+      background: var(--brand-tint);
+      border-left: 3px solid var(--brand);
+      border-radius: 0 4px 4px 0;
+      padding: 5px 8px;
+      margin: 4px 0 5px 0;
+      font-size: 7.25pt;
+      line-height: 1.32;
+      break-inside: avoid;
+    }
+    .vurgu-kutu.uyari {
+      background: var(--warn-tint);
+      border-left-color: var(--warn);
+    }
+    .vurgu-kutu strong { color: var(--ink); }
+
+    /* Tablolar */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 3px 0 5px 0;
+      font-size: 6.85pt;
+      line-height: 1.26;
+    }
+    th, td {
+      border: 1px solid var(--line);
+      padding: 2.4px 4px;
+      text-align: left;
+      vertical-align: top;
+      word-break: normal;
+      overflow-wrap: anywhere;
+    }
+    th {
+      background: var(--brand-dark);
+      color: #ffffff;
+      font-weight: 600;
+      font-size: 6.7pt;
+    }
+    tbody tr:nth-child(even) { background: var(--soft-alt); }
+    tr { break-inside: avoid; page-break-inside: avoid; }
+
+    .kompakt th, .kompakt td {
+      padding: 1.8px 3.5px;
+      font-size: 6.35pt;
+      line-height: 1.2;
+    }
+
+    .rozet {
+      display: inline-block;
+      font-size: 6.1pt;
+      font-weight: 700;
+      padding: 0.3px 3.5px;
+      border-radius: 3px;
+      white-space: nowrap;
+    }
+    .rozet.ok { background: #dcfce7; color: #166534; }
+    .rozet.red { background: var(--danger-tint); color: var(--danger); }
+    .rozet.warn { background: var(--warn-tint); color: var(--warn); }
+    .rozet.info { background: var(--info-tint); color: var(--info); }
+    .rozet.yok { background: #f1f5f9; color: #475569; }
+
+    /* Şekil / Diyagram */
+    .sekil {
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      padding: 4px;
+      background: #ffffff;
+      margin: 3px 0 5px 0;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .sekil img {
+      display: block;
+      width: 100%;
+      height: auto;
+      max-height: 57mm;
+      object-fit: contain;
+      border-radius: 2px;
+    }
+    .sekil.er-sekil img {
+      max-height: 78mm;
+    }
+    .sekil figcaption {
+      font-size: 6.7pt;
+      color: var(--muted);
+      margin-top: 2.5px;
+      border-top: 1px solid #edf2f0;
+      padding-top: 2px;
+      line-height: 1.26;
+    }
+    .sekil figcaption strong { color: var(--brand-dark); }
+
+    /* İki sütun düzen */
+    .iki-sutun {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+      align-items: start;
+    }
+    .iki-sutun-dar-sol {
+      display: grid;
+      grid-template-columns: 0.9fr 1.1fr;
+      gap: 7px;
+      align-items: start;
+    }
+
+    /* Klasör ağacı */
+    .agac {
+      font-family: Consolas, "Cascadia Code", monospace;
+      font-size: 5.55pt;
+      line-height: 1.15;
+      background: #f5f9f7;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      padding: 3.5px 5.5px;
+      margin: 0;
+      white-space: pre;
+      overflow: hidden;
+      color: #16302a;
+    }
+
+    /* Tasarım Kararı Kartı */
+    .karar-karti {
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--brand);
+      border-radius: 0 4px 4px 0;
+      padding: 4.5px 8px;
+      margin-bottom: 4.5px;
+      background: #fbfdfc;
+      break-inside: avoid;
+    }
+    .karar-karti h4 {
+      margin: 0 0 1.5px 0;
+      font-size: 7.7pt;
+      color: var(--brand-dark);
+    }
+    .karar-karti p {
+      margin: 0;
+      font-size: 7.05pt;
+      line-height: 1.3;
+    }
+
+    /* Ekran görüntüsü kartları */
+    .ss-blok {
+      margin-bottom: 5.5px;
+      break-inside: avoid;
+    }
+    .ss-blok .sekil {
+      padding: 3.5px;
+      margin: 0;
+    }
+    .ss-blok img {
+      border: 1px solid #e2e8e5;
+      max-height: 73mm;
+      object-fit: contain;
+      background: #f8faf9;
+    }
+    .ss-ozel-buyuk img {
+      max-height: 74mm;
+    }
+
+    .sayfa-sonu {
+      page-break-before: always;
+      break-before: page;
+    }
+
+    .alt-not {
+      font-size: 7pt;
+      color: var(--muted);
+      border-top: 1px solid var(--line);
+      padding-top: 4px;
+      margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ==================== SAYFA 1 ==================== -->
+<header class="rapor-baslik">
+  <div class="rapor-ust-etiket">WP (IST4017) · Dönem Projeleri · 2026–2027 Güz</div>
+  <h1>Budgie — Kişisel Bütçe Takibi</h1>
+  <p class="rapor-alt">Proje 5 Teknik Uygulama, Güvenlik, Mimari ve Doğrulama Raporu</p>
+  <div class="kunye-izgara">
+    <div class="kunye-oge">
+      <strong>Geliştirici / GitHub</strong>
+      Atagün Körükmez (<code>korukmeyen44</code>)
+    </div>
+    <div class="kunye-oge">
+      <strong>Depo / Dal</strong>
+      <a href="https://github.com/korukmeyen44/Budgie">github.com/korukmeyen44/Budgie</a> (<code>demo</code>)
+    </div>
+    <div class="kunye-oge">
+      <strong>Teknoloji Yığını</strong>
+      FastAPI · SQLAlchemy 2 · React 19 · TS
+    </div>
+    <div class="kunye-oge">
+      <strong>Teslim Tarihi</strong>
+      25 Aralık 2026
+    </div>
+  </div>
+</header>
+
+<h2>1. Giriş ve Kullanıcı Rolleri</h2>
+<p>
+  <strong>Budgie</strong>, kullanıcıların nakit, banka ve kredi hesaplarını tanımlayıp gelir/gider işlemlerini varsayılan veya kişisel kategorilere göre kaydedebildiği, kategori başına aylık bütçe sınırı belirleyip doluluğunu takip edebildiği tam kapsamlı bir kişisel finans web uygulamasıdır. Ders yönergesindeki <strong>Proje 5</strong> kapsamında tüm zorunlu gereksinimler (<strong>Z1–Z8</strong>), ortak asgari koşullar (<strong>O1–O10</strong>) ve beş ek puan başlığının tamamı (<strong>E1–E5</strong>) geliştirilip test edilmiştir. Temel çekirdeğe ek olarak isteğe bağlı çalışan çoklu ajan finansal asistan (<code>/asistan</code>) ve salt-okunur Model Context Protocol sunucusu (<code>/mcp</code>) sunulmuştur.
+</p>
+
+<div class="kpi-serit">
+  <div class="kpi"><div class="deger">Z1–Z8 · E1–E5</div><div class="etiket">Tüm Zorunlu ve Ek Maddeler</div></div>
+  <div class="kpi"><div class="deger">50 REST + MCP</div><div class="etiket">Doğrulanmış Uç Nokta</div></div>
+  <div class="kpi"><div class="deger">10 + 1 Tablo</div><div class="etiket">SQLite + İzole Checkpoint DB</div></div>
+  <div class="kpi"><div class="deger">181 / 181</div><div class="etiket">Geçen Pytest Testi (0 Hata)</div></div>
+</div>
+
+<table>
+  <thead>
+    <tr>
+      <th style="width:18%;">Rol</th>
+      <th style="width:20%;">Deneme Hesabı</th>
+      <th style="width:36%;">Yetki ve Erişim Kapsamı</th>
+      <th style="width:26%;">Kısıt ve İzolasyon</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Kullanıcı</strong><br/><code>rol='kullanici'</code></td>
+      <td><code>demo</code> / <code>Demo1234!</code></td>
+      <td>Kendi hesaplarını, özel kategorilerini, işlemlerini, aylık bütçelerini, tekrarlayan kurallarını, banka dökümlerini, raporlarını, asistan oturumlarını ve MCP anahtarlarını yönetir.</td>
+      <td>Başka kullanıcının hiçbir kaydına erişemez (<code>404</code>). Yönetim uç noktaları yasaktır (<code>403</code>). Varsayılan kategorileri silemez (<code>403</code>).</td>
+    </tr>
+    <tr>
+      <td><strong>Yönetici</strong><br/><code>rol='yonetici'</code></td>
+      <td><code>yonetici</code> / <code>Yonetici123!</code></td>
+      <td>Varsayılan kategorileri (<code>kullanici_id IS NULL</code>) ekler, günceller, siler (<code>/yonetim/kategoriler</code>) ve kişisel veri içermeyen anonim sistem özetini (<code>/yonetim/ozet</code>) görür.</td>
+      <td>Açık kayıtta (<code>/auth/kayit</code>) <code>yonetici</code> rolü alınamaz. Kullanıcıların işlemlerini, hesap bakiyelerini veya bütçelerini <strong>göremez</strong>.</td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="vurgu-kutu">
+  <strong>Bilinçli Gizlilik Kararı — Yöneticinin Kullanıcı İşlemlerini Görememesi (§5.1):</strong>
+  Kişisel finans kayıtları (maaş, kira, sağlık, harcama alışkanlıkları) yüksek mahremiyetli verilerdir. En az yetki (<em>least privilege</em>) ve veri minimizasyonu ilkeleri uyarınca <code>yonetici</code> rolü yalnızca sistemin ortak sözlüğü olan varsayılan kategorileri yönetmek ve anonim toplam metrikleri (toplam kullanıcı sayısı, rol dağılımı, hesap türü sayıları, toplam işlem sayısı) izlemek üzere sınırlandırılmıştır. Yönetim servisi (<code>sunucu/app/yonetim.py</code>) hiçbir kullanıcı adı, işlem açıklaması, tutar veya bireysel bakiye döndürmez. Bu tasarım hem yöneticinin hata veya yetki suistimali etkisini sıfırlar hem de "bir kullanıcı başkasının tek bir kaydını bile görememelidir" ilkesini rol düzeyinde güvenceye alır.
+</div>
+
+<h2>2. Mimari Şema ve Klasör Yapısı</h2>
+<p>
+  Uygulama, tek arka uç servisi altında sorumlulukları modüllere ayrılmış bir <strong>modüler monolit</strong> olarak kurgulanmıştır. İstemci (React 19 + TypeScript + Vite) HTTP/REST ve SSE üzerinden FastAPI arka ucuna bağlanır. Üretim dağıtımında Nginx ters vekili (<code>docker-compose.yml</code>) statik önyüzü sunar ve <code>/api/</code> isteklerini sunucuya aktarır.
+</p>
+
+<figure class="sekil">
+  <img src="../sunum/assets/sistem-mimarisi.svg" alt="Budgie katmanlı sistem mimarisi" />
+  <figcaption><strong>Şekil 1.</strong> Budgie katmanlı sistem mimarisi ve Docker Compose dağıtım topolojisi (İstemci → FastAPI / Güvenlik Ara Katmanı → Modül Servisleri → SQLite; isteğe bağlı AI Asistan ve salt-okunur MCP).</figcaption>
+</figure>
+
+<div class="iki-sutun-dar-sol">
+  <pre class="agac">Budgie/
+├── rapor.pdf               # Teslim raporu
+├── README.md               # Kurulum ve uç nokta özeti
+├── docker-compose.yml      # E2 konteyner dağıtımı
+├── .github/workflows/ci.yml# E2 GitHub Actions CI
+├── sunum/                  # Teknik sunum ve SVG'ler
+├── docs/                   # ER, tehdit, rapor.html
+├── sunucu/
+│   ├── app/
+│   │   ├── main.py, ayarlar.py, veritabani.py
+│   │   ├── modeller.py, semalar.py, guvenlik.py
+│   │   ├── kimlik.py, hesaplar.py, kategoriler.py
+│   │   ├── islemler.py, butceler.py, raporlar.py
+│   │   ├── tekrarlayan.py, ice_aktarma.py
+│   │   ├── dokum_ayristirici.py, yonetim.py, tohum.py
+│   │   ├── asistan/        # LangGraph + araclar.py
+│   │   └── mcp_sunucu/     # PAT + /mcp sunucusu
+│   └── tests/              # 21 test dosyası (181 test)
+└── istemci/
+    ├── src/App.tsx, index.css
+    ├── src/api/            # Fetch istemci modülleri
+    ├── src/baglam/, kancalar/ # Oturum Context + hook
+    ├── src/bilesenler/     # KorumaliRota, ButceCubugu
+    ├── src/sayfalar/       # 12 korumalı/açık sayfa
+    ├── src/tipler/, yardimcilar/ # para.ts, butce.ts
+    └── nginx.conf, Dockerfile</pre>
+  <table class="kompakt">
+    <thead>
+      <tr>
+        <th style="width:27%;">Katman / Modül</th>
+        <th style="width:73%;">Temel Sorumluluk</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><code>kimlik.py</code> &amp; <code>guvenlik.py</code></td><td>OAuth2 password akışı, <code>bcrypt</code> şifre özetleme, <code>PyJWT</code> belirteç doğrulama, rol denetimi (<code>rol_gerektir</code>), IP/kullanıcı bazlı kayan pencere hız sınırlama (<code>429</code>).</td></tr>
+      <tr><td><code>hesaplar.py</code> &amp; <code>kategoriler.py</code></td><td>Hesap CRUD + sunucuda güncel bakiye hesabı; varsayılan (<code>kullanici_id=None</code>) ve kullanıcıya özel kategori kuralları.</td></tr>
+      <tr><td><code>islemler.py</code> &amp; <code>ice_aktarma.py</code></td><td>Kuruş bazlı işlem CRUD, süzme/sayfalama, UTF-8 BOM CSV dışa aktarma (E4), CSV/XLSX döküm önizleme/aktarma ve tekrarlayan eşleştirme.</td></tr>
+      <tr><td><code>butceler.py</code> &amp; <code>raporlar.py</code></td><td>Aylık kategori bütçesi (<code>409</code> çift kayıt engeli), tek SQL sorgulu aylık özet (E3 <code>func.sum</code> + <code>group_by</code>) ve grafik verileri.</td></tr>
+      <tr><td><code>tekrarlayan.py</code></td><td>Aylık düzenli kurallar (E5); <code>uq_islemler_tekrarlayan_ay</code> + savepoint ile çakışmasız otomatik üretim.</td></tr>
+      <tr><td><code>yonetim.py</code></td><td>Yalnız <code>yonetici</code> rolü için varsayılan kategori yönetimi ve anonim sistem özeti.</td></tr>
+      <tr><td><code>asistan/</code> &amp; <code>mcp_sunucu/</code></td><td>Paylaşılan <code>FinansalAracServisi</code> üzerinde HITL destekli LangGraph asistan ve salt-okunur Streamable HTTP <code>/mcp</code> sunucusu.</td></tr>
+      <tr><td><code>istemci/src/</code></td><td>React 19 + React Router 7; <code>OturumSaglayici</code> Context + <code>useOturum</code> hook, <code>KorumaliRota</code>, kontrollü formlar, <code>ButceCubugu</code> (saf CSS).</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ==================== SAYFA 2 ==================== -->
+<div class="sayfa-sonu"></div>
+<h2>3. Veri Modeli ve Varlık-İlişki (ER) Şeması</h2>
+<p>
+  Kalıcılık katmanı SQLAlchemy 2 bildirimsel modelleri (<code>Mapped[...]</code>) ve SQLite üzerinde çalışır. Her bağlantıda <code>PRAGMA foreign_keys=ON</code> etkinleştirilerek <code>ON DELETE CASCADE</code>, <code>RESTRICT</code>, <code>SET NULL</code> ve bileşik sahiplik yabancı anahtarları (<code>(hesap_id, kullanici_id) → hesaplar(id, kullanici_id)</code>) veritabanı düzeyinde zorunlu kılınır. Tüm parasal alanlar tam sayı kuruş (<code>int</code>), tarihler ISO biçimli olarak tutulur.
+</p>
+
+<figure class="sekil er-sekil">
+  <img src="../sunum/assets/er-diyagrami.svg" alt="Budgie ER diyagramı: 10 tablo ve izole checkpoint veritabanı" />
+  <figcaption><strong>Şekil 2.</strong> Budgie veritabanı ER diyagramı: ana <code>budgie.db</code> içindeki 10 ilişkisel tablo ve LangGraph durumları için izole <code>budgie_asistan_checkpoint.db</code> deposu.</figcaption>
+</figure>
+
+<table>
+  <thead>
+    <tr>
+      <th style="width:19%;">Tablo</th>
+      <th style="width:30%;">Önemli Sütunlar</th>
+      <th style="width:23%;">İlişkiler</th>
+      <th style="width:28%;">Veritabanı Düzeyi Kısıtlar</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>kullanicilar</code></td>
+      <td><code>id</code>, <code>kullanici_adi</code>, <code>sifre_ozeti</code>, <code>rol</code></td>
+      <td>1–N hesap, kategori, bütçe, işlem, kural, döküm, oturum, MCP anahtarı</td>
+      <td><code>UNIQUE(kullanici_adi)</code>; <code>CHECK rol IN ('kullanici','yonetici')</code></td>
+    </tr>
+    <tr>
+      <td><code>hesaplar</code></td>
+      <td><code>id</code>, <code>kullanici_id</code>, <code>ad</code>, <code>tur</code>, <code>acilis_kurus</code></td>
+      <td>N–1 kullanıcı; 1–N işlem, döküm, kural (<code>CASCADE</code>)</td>
+      <td><code>UNIQUE(id, kullanici_id)</code> (bileşik sahiplik hedefi); <code>CHECK tur IN ('nakit','banka','kredi')</code></td>
+    </tr>
+    <tr>
+      <td><code>kategoriler</code></td>
+      <td><code>id</code>, <code>kullanici_id</code> (nullable), <code>ad</code>, <code>tur</code></td>
+      <td>N–1 kullanıcı (boş = varsayılan); 1–N işlem/bütçe (<code>RESTRICT</code>)</td>
+      <td><code>CHECK tur IN ('gelir','gider')</code>; kısmi benzersizlik indeksi (büyük/küçük harf duyarsız)</td>
+    </tr>
+    <tr>
+      <td><code>islemler</code></td>
+      <td><code>id</code>, <code>kullanici_id</code>, <code>hesap_id</code>, <code>kategori_id</code>, <code>tutar_kurus</code>, <code>tarih</code>, <code>aciklama</code>, <code>eslendi</code>, <code>tekrarlayan_islem_id</code></td>
+      <td>N–1 hesap (bileşik FK), kategori (<code>RESTRICT</code>), döküm (<code>RESTRICT</code>), kural (<code>SET NULL</code>)</td>
+      <td><code>CHECK tutar_kurus &gt; 0</code>; <code>UNIQUE(tekrarlayan_islem_id, tekrarlayan_donem)</code>; eşleşme tutarlılık <code>CHECK</code></td>
+    </tr>
+    <tr>
+      <td><code>butceler</code></td>
+      <td><code>id</code>, <code>kullanici_id</code>, <code>kategori_id</code>, <code>ay</code>, <code>sinir_kurus</code></td>
+      <td>N–1 kullanıcı (<code>CASCADE</code>), kategori (<code>RESTRICT</code>)</td>
+      <td><code>UNIQUE(kullanici_id, kategori_id, ay)</code> (E3); <code>CHECK sinir_kurus &gt; 0</code>; <code>CHECK ay</code> (<code>YYYY-AA</code>)</td>
+    </tr>
+    <tr>
+      <td><code>ice_aktarmalar</code></td>
+      <td><code>id</code>, <code>kullanici_id</code>, <code>hesap_id</code>, <code>dosya_sha256</code>, <code>bicim</code>, sayım alanları</td>
+      <td>N–1 hesap (bileşik FK, <code>CASCADE</code>); 1–N işlem (<code>RESTRICT</code>)</td>
+      <td><code>UNIQUE(kullanici_id, dosya_sha256)</code>; <code>CHECK bicim IN ('csv','xlsx')</code>; toplam satır tutarlılık <code>CHECK</code></td>
+    </tr>
+    <tr>
+      <td><code>tekrarlayan_islemler</code></td>
+      <td><code>id</code>, <code>kullanici_id</code>, <code>hesap_id</code>, <code>kategori_id</code>, <code>tutar_kurus</code>, <code>gun</code>, <code>baslangic_ayi</code>, <code>bitis_ayi</code>, <code>aktif</code></td>
+      <td>N–1 hesap (bileşik FK), kategori (<code>RESTRICT</code>); 1–N üretilen işlem</td>
+      <td><code>CHECK tutar_kurus &gt; 0</code>; <code>CHECK gun BETWEEN 1 AND 31</code>; dönem biçim ve sıra <code>CHECK</code> kısıtları</td>
+    </tr>
+    <tr>
+      <td><code>asistan_oturumlari</code></td>
+      <td><code>id</code> (UUID = <code>thread_id</code>), <code>kullanici_id</code>, <code>baslik</code>, zaman damgaları</td>
+      <td>N–1 kullanıcı (<code>CASCADE</code>); 1–N mesaj (<code>CASCADE</code>)</td>
+      <td>İzole checkpoint DB'de aynı <code>thread_id</code> ile eşlenir; hesap silmede ikisi de temizlenir</td>
+    </tr>
+    <tr>
+      <td><code>asistan_mesajlari</code></td>
+      <td><code>id</code>, <code>oturum_id</code>, <code>kullanici_id</code>, <code>rol</code>, <code>icerik</code>, <code>iz_ozeti_json</code>, <code>eylem_taslagi_json</code>, <code>eylem_durumu</code></td>
+      <td>N–1 oturum ve kullanıcı (<code>CASCADE</code>)</td>
+      <td><code>CHECK rol IN ('kullanici','asistan')</code>; geçerli <code>eylem_durumu</code> kümesi <code>CHECK</code></td>
+    </tr>
+    <tr>
+      <td><code>mcp_anahtarlari</code></td>
+      <td><code>id</code>, <code>kullanici_id</code>, <code>ad</code>, <code>anahtar_oneki</code>, <code>anahtar_ozeti</code>, zaman damgaları</td>
+      <td>N–1 kullanıcı (<code>CASCADE</code>)</td>
+      <td><code>UNIQUE(anahtar_ozeti)</code> (SHA-256); ham <code>bg_mcp_</code> anahtarı veritabanında asla saklanmaz</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>Öne Çıkan Veri Bütünlüğü ve Eşzamanlılık Korumaları</h3>
+<ul>
+  <li><strong>Bileşik Sahiplik Yabancı Anahtarı:</strong> <code>islemler</code>, <code>ice_aktarmalar</code> ve <code>tekrarlayan_islemler</code> tablolarında <code>(hesap_id, kullanici_id)</code> çifti <code>hesaplar(id, kullanici_id)</code> benzersiz anahtarına bağlanır. Böylece uygulama katmanında bir hata olsa dahi A kullanıcısının bir işlemi B kullanıcısının hesabına SQLite tarafından yazılamaz.</li>
+  <li><strong>Transaction &amp; Savepoint Yönetimi:</strong> Tekrarlayan işlem üretiminde (E5) her dönem kaydı savepoint içinde eklenir; <code>IntegrityError</code> oluşursa yalnız o kayıt geri alınır ve çift üretim engellenir. Bütçe ekleme (Z6/E3) önce sorgular, eşzamanlı yarışta DB <code>UniqueConstraint</code> hatasını yakalayıp HTTP <code>409</code> döner. Banka dökümü içe aktarma (E4) atomik transaction ile çalışır; doğrulama hatasında (<code>422</code>) hiçbir satır kısmi yazılmaz.</li>
+  <li><strong>Hesap Silme (E1 — İki Veritabanı Hijyeni):</strong> <code>DELETE /auth/ben</code> tek transaction içinde tüm kişisel tabloları <code>ON DELETE CASCADE</code> ile temizler. Önce asistanın aktif oturum kilidi kontrol edilir (<code>409</code>); ardından checkpoint DB temizliği başarılı olmadan ana kullanıcı silinmez (kısmi/yetim veri kalmaz).</li>
+  <li><strong>Tohum Verisi (O9):</strong> <code>python -m app.tohum</code> komutu <em>idempotent</em> çalışır: tekrar çalıştırıldığında mükerrer kayıt oluşturmadan 2 rol hesabı (<code>demo</code>, <code>yonetici</code>), 9 varsayılan kategori, 3 hesap, 1 özel kategori ve 5 örnek işlem sağlar.</li>
+</ul>
+
+<div class="vurgu-kutu">
+  <strong>Çalışma Ortamı Hijyeni (O10):</strong> <code>SECRET_KEY</code> değeri <code>pydantic-settings</code> ile <code>sunucu/.env</code> dosyasından okunur (en az 32 karakter zorunlu). Depoda yalnızca <code>sunucu/.env.example</code> bulunur; <code>.env</code> ve tüm <code>*.db*</code> dosyaları <code>.gitignore</code> ile hariç tutulmuştur ve Git geçmişinde yer almaz.
+</div>
+
+<!-- ==================== SAYFA 3 ==================== -->
+<div class="sayfa-sonu"></div>
+<h2>4. REST Uç Nokta Tablosu ve Yetki Matrisi</h2>
+<p>
+  Tüm REST yanıt ve istek gövdeleri Pydantic 2 ile ayrı girdi/çıktı modelleri olarak tanımlanır ve <code>to_camel</code> takma ad üreteci ile <code>camelCase</code> JSON biçiminde sunulur (O6). ORM modelleri dışarı doğrudan döndürülmez; şifre ve şifre özetleri hiçbir yanıtta yer almaz (O1).
+</p>
+
+<table class="kompakt">
+  <thead>
+    <tr>
+      <th style="width:12%;">Modül</th>
+      <th style="width:15%;">Metot</th>
+      <th style="width:30%;">Yol</th>
+      <th style="width:9%;">Erişim</th>
+      <th style="width:18%;">Durum Kodları</th>
+      <th style="width:16%;">Özellik / Not</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>Sistem</td><td><code>GET</code></td><td><code>/saglik</code></td><td>Açık</td><td><code>200</code>, <code>503</code></td><td>SQLite bağlantı testi</td></tr>
+    <tr><td rowspan="4">Kimlik (O1)</td><td><code>POST</code></td><td><code>/auth/kayit</code></td><td>Açık</td><td><code>201</code>, <code>409</code>, <code>422</code></td><td><code>bcrypt</code>; rol=<code>kullanici</code></td></tr>
+    <tr><td><code>POST</code></td><td><code>/auth/token</code></td><td>Açık</td><td><code>200</code>, <code>401</code>, <code>429</code></td><td>OAuth2 form, hız sınırlı</td></tr>
+    <tr><td><code>GET</code></td><td><code>/auth/ben</code></td><td>JWT</td><td><code>200</code>, <code>401</code></td><td>Aktif kullanıcı özeti</td></tr>
+    <tr><td><code>DELETE</code></td><td><code>/auth/ben</code></td><td>JWT</td><td><code>204</code>, <code>401</code>, <code>409</code></td><td>E1: Tüm veriyi siler</td></tr>
+    <tr><td rowspan="3">MCP PAT</td><td><code>GET</code></td><td><code>/auth/mcp-anahtarlari</code></td><td>JWT</td><td><code>200</code>, <code>401</code></td><td>Ham anahtar gizli</td></tr>
+    <tr><td><code>POST</code></td><td><code>/auth/mcp-anahtarlari</code></td><td>JWT</td><td><code>201</code>, <code>401</code>, <code>409</code>, <code>422</code></td><td>En fazla 10 anahtar</td></tr>
+    <tr><td><code>DELETE</code></td><td><code>/auth/mcp-anahtarlari/{id}</code></td><td>Sahibi</td><td><code>204</code>, <code>401</code>, <code>404</code></td><td>Anahtar iptali</td></tr>
+    <tr><td rowspan="2">Hesaplar (Z1)</td><td><code>GET</code> / <code>POST</code></td><td><code>/hesaplar</code></td><td>Kullanıcı</td><td><code>200</code>/<code>201</code>, <code>401</code>, <code>422</code></td><td>Güncel bakiye hesaplı</td></tr>
+    <tr><td><code>GET</code>/<code>PUT</code>/<code>DELETE</code></td><td><code>/hesaplar/{hesap_id}</code></td><td>Sahibi</td><td><code>200</code>/<code>204</code>, <code>401</code>, <code>404</code>, <code>422</code></td><td>Z5: Yabancı <code>404</code></td></tr>
+    <tr><td rowspan="3">Döküm (E4)</td><td><code>GET</code></td><td><code>/hesaplar/{hesap_id}/dokumler</code></td><td>Sahibi</td><td><code>200</code>, <code>401</code>, <code>404</code></td><td>Yükleme geçmişi</td></tr>
+    <tr><td><code>POST</code></td><td><code>/hesaplar/{hesap_id}/dokumler/onizle</code></td><td>Sahibi</td><td><code>200</code>, <code>401</code>, <code>404</code>, <code>409</code>, <code>422</code></td><td>Salt-okunur önizleme</td></tr>
+    <tr><td><code>POST</code></td><td><code>/hesaplar/{hesap_id}/dokumler</code></td><td>Sahibi</td><td><code>201</code>, <code>401</code>, <code>404</code>, <code>409</code>, <code>422</code></td><td>CSV/XLSX toplu aktarım</td></tr>
+    <tr><td rowspan="2">Kategoriler (Z2)</td><td><code>GET</code> / <code>POST</code></td><td><code>/kategoriler</code></td><td>Kullanıcı</td><td><code>200</code>/<code>201</code>, <code>401</code>, <code>409</code>, <code>422</code></td><td>Varsayılan + özel</td></tr>
+    <tr><td><code>DELETE</code></td><td><code>/kategoriler/{kategori_id}</code></td><td>Sahibi</td><td><code>204</code>, <code>401</code>, <code>403</code>, <code>404</code>, <code>409</code></td><td>Varsayılan <code>403</code>, kull. <code>409</code></td></tr>
+    <tr><td rowspan="5">İşlemler (Z3, Z4)</td><td><code>GET</code></td><td><code>/islemler</code></td><td>Kullanıcı</td><td><code>200</code>, <code>401</code>, <code>422</code></td><td>Süzgeç + <code>sayfa</code>/<code>boyut</code></td></tr>
+    <tr><td><code>POST</code></td><td><code>/islemler</code></td><td>Kullanıcı</td><td><code>201</code>, <code>401</code>, <code>404</code>, <code>422</code></td><td><code>StrictInt &gt; 0</code> kuruş</td></tr>
+    <tr><td><code>GET</code></td><td><code>/islemler/disa-aktar</code></td><td>Kullanıcı</td><td><code>200</code>, <code>401</code>, <code>422</code></td><td>E4: <code>text/csv</code> BOM</td></tr>
+    <tr><td><code>GET</code>/<code>PUT</code>/<code>DELETE</code></td><td><code>/islemler/{islem_id}</code></td><td>Sahibi</td><td><code>200</code>/<code>204</code>, <code>401</code>, <code>404</code>, <code>422</code></td><td>Z5: Yabancı <code>404</code></td></tr>
+    <tr><td><code>PATCH</code></td><td><code>/islemler/{islem_id}/eslesme</code></td><td>Sahibi</td><td><code>200</code>, <code>401</code>, <code>404</code>, <code>422</code></td><td>Eşlendi durumu</td></tr>
+    <tr><td rowspan="2">Bütçeler (Z6)</td><td><code>GET</code> / <code>POST</code></td><td><code>/butceler</code></td><td>Kullanıcı</td><td><code>200</code>/<code>201</code>, <code>401</code>, <code>404</code>, <code>409</code>, <code>422</code></td><td>Çift bütçe <code>409</code> (E3)</td></tr>
+    <tr><td><code>GET</code>/<code>PUT</code>/<code>DELETE</code></td><td><code>/butceler/{butce_id}</code></td><td>Sahibi</td><td><code>200</code>/<code>204</code>, <code>401</code>, <code>404</code>, <code>422</code></td><td>Z5: Yabancı <code>404</code></td></tr>
+    <tr><td rowspan="2">Raporlar (Z7, E3)</td><td><code>GET</code></td><td><code>/raporlar/aylik</code></td><td>Kullanıcı</td><td><code>200</code>, <code>401</code>, <code>422</code></td><td>Tek SQL <code>func.sum</code></td></tr>
+    <tr><td><code>GET</code></td><td><code>/raporlar/grafikler</code></td><td>Kullanıcı</td><td><code>200</code>, <code>401</code>, <code>422</code></td><td>Trend + kümülatif seri</td></tr>
+    <tr><td rowspan="3">Tekrarlayan (E5)</td><td><code>GET</code> / <code>POST</code></td><td><code>/tekrarlayan-islemler</code></td><td>Kullanıcı</td><td><code>200</code>/<code>201</code>, <code>401</code>, <code>404</code>, <code>409</code>, <code>422</code></td><td>Kesişen dönem <code>409</code></td></tr>
+    <tr><td><code>POST</code></td><td><code>/tekrarlayan-islemler/uret</code></td><td>Kullanıcı</td><td><code>200</code>, <code>401</code>, <code>422</code></td><td>Manuel dönem üretimi</td></tr>
+    <tr><td><code>GET</code>/<code>PUT</code>/<code>DELETE</code></td><td><code>/tekrarlayan-islemler/{kural_id}</code></td><td>Sahibi</td><td><code>200</code>/<code>204</code>, <code>401</code>, <code>404</code>, <code>409</code>, <code>422</code></td><td>Z5: Yabancı <code>404</code></td></tr>
+    <tr><td rowspan="3">Yönetim (§5.1)</td><td><code>GET</code></td><td><code>/yonetim/ozet</code></td><td><code>yonetici</code></td><td><code>200</code>, <code>401</code>, <code>403</code></td><td>Anonim istatistikler</td></tr>
+    <tr><td><code>GET</code> / <code>POST</code></td><td><code>/yonetim/kategoriler</code></td><td><code>yonetici</code></td><td><code>200</code>/<code>201</code>, <code>401</code>, <code>403</code>, <code>409</code>, <code>422</code></td><td>Varsayılan kategori</td></tr>
+    <tr><td><code>PUT</code> / <code>DELETE</code></td><td><code>/yonetim/kategoriler/{id}</code></td><td><code>yonetici</code></td><td><code>200</code>/<code>204</code>, <code>401</code>, <code>403</code>, <code>404</code>, <code>409</code>, <code>422</code></td><td>Kullanılan <code>409</code></td></tr>
+    <tr><td rowspan="4">Asistan (İsteğe bağlı)</td><td><code>GET</code> / <code>POST</code></td><td><code>/asistan/oturumlar</code></td><td>JWT</td><td><code>200</code>/<code>201</code>, <code>401</code>, <code>422</code></td><td>Sohbet oturumları</td></tr>
+    <tr><td><code>GET</code> / <code>DELETE</code></td><td><code>/asistan/oturumlar/{id}</code></td><td>Sahibi</td><td><code>200</code>/<code>204</code>, <code>401</code>, <code>404</code></td><td>Oturum + checkpoint</td></tr>
+    <tr><td><code>POST</code></td><td><code>/asistan/oturumlar/{id}/mesajlar</code></td><td>Sahibi</td><td><code>200</code>, <code>401</code>, <code>404</code>, <code>409</code>, <code>422</code>, <code>429</code>, <code>503</code></td><td>SSE; anahtar yoksa <code>503</code></td></tr>
+    <tr><td><code>POST</code></td><td><code>/asistan/oturumlar/{id}/eylem-karari</code></td><td>Sahibi</td><td><code>200</code>, <code>401</code>, <code>404</code>, <code>409</code>, <code>422</code>, <code>429</code></td><td>HITL onay / red</td></tr>
+    <tr><td>MCP</td><td><code>POST</code>/<code>GET</code>/<code>DELETE</code></td><td><code>/mcp</code> (ve <code>/mcp/</code>)</td><td><code>bg_mcp_</code></td><td><code>200</code>, <code>401</code>, <code>429</code>, <code>503</code></td><td>8 salt-okunur araç</td></tr>
+  </tbody>
+</table>
+
+<h3>Yetki Matrisi (Rol × Kaynak)</h3>
+<table>
+  <thead>
+    <tr>
+      <th style="width:28%;">Kaynak / İşlem Grubu</th>
+      <th style="width:14%; text-align:center;">Kimliksiz</th>
+      <th style="width:19%; text-align:center;"><code>kullanici</code> (Kendi)</th>
+      <th style="width:19%; text-align:center;"><code>kullanici</code> (Başkası)</th>
+      <th style="width:20%; text-align:center;"><code>yonetici</code></th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>/saglik</code>, <code>/auth/kayit</code>, <code>/auth/token</code></td>
+      <td style="text-align:center;"><span class="rozet ok">Açık</span></td>
+      <td style="text-align:center;"><span class="rozet ok">Açık</span></td>
+      <td style="text-align:center;"><span class="rozet yok">—</span></td>
+      <td style="text-align:center;"><span class="rozet ok">Açık</span></td>
+    </tr>
+    <tr>
+      <td><code>/hesaplar</code>, <code>/islemler</code>, <code>/butceler</code>, <code>/tekrarlayan-islemler</code>, <code>/dokumler</code></td>
+      <td style="text-align:center;"><span class="rozet red">401</span></td>
+      <td style="text-align:center;"><span class="rozet ok">200 / 201 / 204</span></td>
+      <td style="text-align:center;"><span class="rozet warn">404 (Z5)</span></td>
+      <td style="text-align:center;"><span class="rozet info">Yalnız kendi · Başkası 404*</span></td>
+    </tr>
+    <tr>
+      <td><code>/kategoriler</code> (varsayılan silme)</td>
+      <td style="text-align:center;"><span class="rozet red">401</span></td>
+      <td style="text-align:center;"><span class="rozet ok">Özel 204</span></td>
+      <td style="text-align:center;"><span class="rozet warn">Özel 404</span> · <span class="rozet red">Vars. 403</span></td>
+      <td style="text-align:center;"><span class="rozet ok"><code>/yonetim</code> üzerinden</span></td>
+    </tr>
+    <tr>
+      <td><code>/raporlar/aylik</code>, <code>/raporlar/grafikler</code></td>
+      <td style="text-align:center;"><span class="rozet red">401</span></td>
+      <td style="text-align:center;"><span class="rozet ok">200 (yalnız kendi)</span></td>
+      <td style="text-align:center;"><span class="rozet yok">Veri karışmaz</span></td>
+      <td style="text-align:center;"><span class="rozet yok">Başkasını göremez</span></td>
+    </tr>
+    <tr>
+      <td><code>/yonetim/ozet</code> (anonim) &amp; <code>/yonetim/kategoriler</code></td>
+      <td style="text-align:center;"><span class="rozet red">401</span></td>
+      <td style="text-align:center;"><span class="rozet red">403</span></td>
+      <td style="text-align:center;"><span class="rozet red">403</span></td>
+      <td style="text-align:center;"><span class="rozet ok">200 / 201 / 204</span></td>
+    </tr>
+    <tr>
+      <td><code>/asistan/*</code> &amp; <code>/auth/mcp-anahtarlari/*</code></td>
+      <td style="text-align:center;"><span class="rozet red">401</span></td>
+      <td style="text-align:center;"><span class="rozet ok">200 / 201 / 204</span></td>
+      <td style="text-align:center;"><span class="rozet warn">404</span></td>
+      <td style="text-align:center;"><span class="rozet info">Yalnız kendi · Başkası 404*</span></td>
+    </tr>
+    <tr>
+      <td><code>/mcp</code> (Streamable HTTP)</td>
+      <td style="text-align:center;"><span class="rozet red">401</span> (JWT da <code>401</code>)</td>
+      <td style="text-align:center;"><span class="rozet ok">Salt-okunur (PAT)</span></td>
+      <td style="text-align:center;"><span class="rozet yok">İzole (PAT sahibi)</span></td>
+      <td style="text-align:center;"><span class="rozet ok">Yalnız kendi (PAT)</span></td>
+    </tr>
+  </tbody>
+</table>
+<p style="font-size:6.8pt; color:var(--muted); margin-top:-4px;">
+  * Yönetici rolü, yönetim panelinde kullanıcıların kişisel işlemlerini, bakiyelerini veya bütçelerini hiçbir uç noktadan sorgulayamaz. MCP belirteci (<code>bg_mcp_</code>) REST uç noktalarında, JWT ise <code>/mcp</code> uç noktasında <code>401</code> ile reddedilir (kesin belirteç ayrımı).
+</p>
+
+<div class="sayfa-sonu"></div>
+<h3 style="margin-top:0;">React Rotaları ve İstemci Mimarisi (O7)</h3>
+<table>
+  <thead>
+    <tr>
+      <th style="width:24%;">Rota</th>
+      <th style="width:21%;">Sayfa Bileşeni</th>
+      <th style="width:14%;">Koruma</th>
+      <th style="width:41%;">Temel İşlev ve Durum Yönetimi</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td><code>/giris</code>, <code>/kayit</code></td><td><code>GirisSayfasi</code>, <code>KayitSayfasi</code></td><td>Açık</td><td>Kontrollü kimlik formları; hata mesajları; girişte yönlendirme.</td></tr>
+    <tr><td><code>/</code></td><td><code>OzetSayfasi</code></td><td><code>KorumaliRota</code></td><td>URL'de <code>?ay=YYYY-AA</code>; gelir/gider/net kartları, saf CSS <code>ButceCubugu</code> listesi ve ek grafikler.</td></tr>
+    <tr><td><code>/islemler</code></td><td><code>IslemlerSayfasi</code></td><td><code>KorumaliRota</code></td><td>URL'de senkron süzgeçler, tablo, sayfalama, CSV indir düğmesi, eşleşme güncelleme.</td></tr>
+    <tr><td><code>/islemler/yeni</code>, <code>/islemler/:id</code></td><td><code>IslemFormuSayfasi</code></td><td><code>KorumaliRota</code></td><td>Ekleme/düzenleme ortak kontrollü form; Türkçe <code>12,50</code> ondalık girişi.</td></tr>
+    <tr><td><code>/hesaplar</code>, <code>.../dokum-yukle</code></td><td><code>HesaplarSayfasi</code>, <code>DokumYuklemeSayfasi</code></td><td><code>KorumaliRota</code></td><td>Hesap kartları, bakiye özeti ve CSV/XLSX döküm önizleme/içe aktarma sihirbazı.</td></tr>
+    <tr><td><code>/butceler</code>, <code>/tekrarlayan</code></td><td><code>ButcelerSayfasi</code>, <code>TekrarlayanSayfasi</code></td><td><code>KorumaliRota</code></td><td>Kategori başına aylık sınır (<code>409</code> mesajı) ve düzenli ödeme kuralları (E5).</td></tr>
+    <tr><td><code>/asistan</code>, <code>/profil</code></td><td><code>AsistanSayfasi</code>, <code>ProfilSayfasi</code></td><td><code>KorumaliRota</code></td><td>SSE sohbet + HITL onay kartları; hesap silme (E1) ve MCP PAT anahtar yönetimi.</td></tr>
+    <tr><td><code>/yonetim</code></td><td><code>YonetimPaneli</code></td><td>Rol: <code>yonetici</code></td><td>Anonim özet sayaçları ve varsayılan kategori CRUD; normal kullanıcıda yönlendirme/engel.</td></tr>
+  </tbody>
+</table>
+
+<h2>5. Tasarım Kararları ve Ek Kütüphane Gerekçeleri</h2>
+
+<div class="karar-karti">
+  <h4>Karar 1 — Kuruş Cinsinden Tam Sayı Modelleme ve Kontrollü Türkçe Ondalık Girişi (Z3, Z8)</h4>
+  <p>
+    Kayan noktalı sayılar finansal toplamada yuvarlama hatası biriktirir (<code>0.1 + 0.2 == 0.3 → False</code>). Bu nedenle tüm parasal alanlar (<code>acilis_kurus</code>, <code>tutar_kurus</code>, <code>sinir_kurus</code>) SQLite'ta ve API'de tam sayı (<code>StrictInt</code>) olarak tutulur; <code>float</code>, <code>str</code> veya <code>bool</code> gönderimi ile <code>≤ 0</code> değerler Pydantic <code>Field(gt=0)</code> sayesinde <code>422</code> ile reddedilir. Ön yüzde tutar alanı <code>type="text" inputMode="decimal"</code> olarak kontrollü metin biçiminde tutulur; <code>turkcePozitifTutarKurusaCevir</code> (<code>istemci/src/yardimcilar/para.ts</code>) regex doğrulamasıyla <code>"12,50"</code> gibi Türkçe virgüllü girişi hatasız <code>1250</code> kuruşa çevirir, geçersiz girişte gönderimi durdurup uyarı verir.
+  </p>
+</div>
+
+<div class="karar-karti">
+  <h4>Karar 2 — Servis Katmanına Gömülü Sahiplik Süzgeci ve 403 Yerine 404 (O3, Z5)</h4>
+  <p>
+    Her domain servisi (<code>HesapServisi</code>, <code>IslemServisi</code>, <code>ButceServisi</code>, <code>RaporServisi</code> vb.) istek yapan kullanıcının <code>kullanici_id</code> değeriyle kurulur ve tüm sorgularını bu kimliğe göre filtreler. Ayrıca <code>islemler</code>, <code>ice_aktarmalar</code> ve <code>tekrarlayan_islemler</code> tablolarında bileşik sahiplik yabancı anahtarı bulunur. Başka bir kullanıcıya ait kaynağa erişimde <code>403 Forbidden</code> döndürmek kaydın varlığını ifşa edeceğinden (IDOR/enumeration), Budgie var olmayan ve başkasına ait kaynakların ikisinde de birebir aynı <code>404 Not Found</code> mesajını döndürür.
+  </p>
+</div>
+
+<div class="karar-karti">
+  <h4>Karar 3 — Yönetici Rolünün Kişisel Finans Verilerinden İzole Edilmesi (§5.1)</h4>
+  <p>
+    Geleneksel yönetim panellerinin aksine <code>yonetici</code> rolüne kullanıcı işlemlerini, bakiyelerini veya bütçelerini görüntüleme yetkisi verilmemiştir. Yönetim servisi yalnızca varsayılan kategorileri yönetir ve <code>func.count</code> ile üretilen anonim özet metrikleri döndürür. Bu karar kişisel veri gizliliğini korur ve en az yetki ilkesini uygular.
+  </p>
+</div>
+
+<div class="karar-karti">
+  <h4>Karar 4 — Aylık Özetin SQL <code>func.sum</code> + <code>group_by</code> ile Toplanması ve Saf CSS <code>ButceCubugu</code> (Z7, E3)</h4>
+  <p>
+    Z7 temel yol haritasında ayın işlemlerini Python sözlüğünde toplama seçeneği sunulur; Budgie bu adımı E3 ek puan gereksinimi doğrultusunda <code>RaporServisi.aylik_ozet</code> içinde tek SQL sorgusuyla (<code>func.sum</code> + <code>group_by</code>) sunucuda hesaplar ve <code>butceler</code> tablosundaki <code>uq_butceler_kullanici_kategori_ay</code> kısıtı ile eşzamanlı çift bütçeyi DB düzeyinde de <code>409</code> ile engeller. Bütçe doluluk çubuğu (<code>ButceCubugu.tsx</code>) ek bir grafik kütüphanesi kullanmadan tamamen düz CSS ve erişilebilirlik nitelikleriyle (<code>role="progressbar"</code>, <code>aria-valuenow</code>) çizilir: <code>%80</code> ve üzeri turuncu (<code>seviye-uyari</code>), <code>%100</code> ve üzeri kırmızı (<code>seviye-asim</code>). <code>recharts</code> yalnızca özet sayfasındaki isteğe bağlı ek analiz grafikleri için kullanılmıştır.
+  </p>
+</div>
+
+<div class="karar-karti">
+  <h4>Karar 5 — Asistan/MCP Genişletmesinde Gizlilik Sınırı, 2-DB İzolasyonu ve HITL Güvenliği</h4>
+  <p>
+    Proje kapsamı dışındaki ek yetenekler çekirdek akışın çalışırlığını ve gizliliğini bozmayacak biçimde ayrıştırılmıştır: (1) LangGraph konuşma durumları ana <code>budgie.db</code> yerine ayrı <code>budgie_asistan_checkpoint.db</code> dosyasında tutulur; (2) <code>GEMINI_API_KEY</code> tanımlı değilken çekirdek REST uç noktaları, E1–E5 ve salt-okunur <code>/mcp</code> sunucusu eksiksiz çalışır (yalnız asistan mesaj gönderimi <code>503</code> döner); (3) yazma eylemleri kullanıcı arayüzde <strong>Onayla</strong> demeden LLM'siz deterministik olarak yürütülmez; (4) harici LLM'e yalnızca kullanıcının kendi başlattığı sohbet oturumundaki ilgili bağlam iletilir ve bu işlem <code>docs/tehdit-modeli.md</code>'de belgelenmiştir; (5) <code>FinansalAracServisi</code> saf Python yazıldığı için <code>/asistan</code> ve <code>/mcp</code> arasında sıfır kod tekrarı vardır.
+  </p>
+</div>
+
+<h3>Ek Kütüphane Gerekçeleri (§7.1)</h3>
+<table class="kompakt">
+  <thead>
+    <tr>
+      <th style="width:28%;">Paket ve Sürüm</th>
+      <th style="width:12%;">Katman</th>
+      <th style="width:60%;">Kullanım Amacı ve Gerekçesi</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td><code>recharts@^3.11.3</code></td><td>İstemci</td><td>Özet sayfasındaki ek analiz grafikleri (aylık trend, kategori dağılımı, günlük kümülatif harcama ve bütçe karşılaştırma). <strong>Zorunlu Z7 <code>ButceCubugu</code> saf CSS ile çizilir, <code>recharts</code> kullanmaz.</strong></td></tr>
+    <tr><td><code>openpyxl==3.1.5</code></td><td>Sunucu</td><td>E4 banka dökümü içe aktarma kapsamında <code>.xlsx</code> Excel ekstrelerini okuyup ayrıştırmak için (<code>dokum_ayristirici.py</code>).</td></tr>
+    <tr><td><code>langgraph==1.3.5</code></td><td>Sunucu</td><td>Adaptive Supervisor çoklu ajan grafı ve yazma işlemleri için yerleşik <code>interrupt()</code> / HITL onay akışı (<code>/asistan</code>).</td></tr>
+    <tr><td><code>langgraph-checkpoint-sqlite==3.2.0</code></td><td>Sunucu</td><td>Asistan oturum durumunu ana <code>budgie.db</code> şemasından izole <code>budgie_asistan_checkpoint.db</code> dosyasında kalıcı saklar.</td></tr>
+    <tr><td><code>langchain-core==1.9.5</code></td><td>Sunucu</td><td>Standart mesaj/araç soyutlaması; gerçek LLM olmadan deterministik test/eval koşumunu mümkün kılar.</td></tr>
+    <tr><td><code>langchain-google-genai==4.6.0</code></td><td>Sunucu</td><td>Google Gemini hızlı/güçlü modellerini tembel (lazy) başlatır; API anahtarı yokken sunucu açılışını engellemez.</td></tr>
+    <tr><td><code>mcp==2.4.0</code></td><td>Sunucu</td><td>Resmi MCP Python SDK ile <code>/mcp</code> Streamable HTTP üzerinde 8 salt-okunur araç ve 4 Türkçe prompt sunar.</td></tr>
+    <tr><td><code>opentelemetry-api==1.46.1</code></td><td>Sunucu</td><td>Asistan grafı ve araç çağrılarında yapısal izleme/gözlemlenebilirlik API katmanı (<code>gunluk.py</code>).</td></tr>
+    <tr><td><code>react-markdown@^10.1.0</code> + <code>remark-gfm@^4.0.1</code></td><td>İstemci</td><td>Asistan yanıtlarındaki Markdown tablolarını ham HTML render kapalı (<code>rehype-raw</code> yok) güvenli React öğelerine dönüştürür.</td></tr>
+  </tbody>
+</table>
+
+<div class="vurgu-kutu uyari">
+  <strong>Yasaklı Kütüphane ve Gizlilik Uyumu:</strong> Yönerge §7.1 gereğince kimlik doğrulama, veri erişimi, durum yönetimi ve yönlendirmede yasaklanan <code>passlib</code>, <code>python-jose</code>, <code>SQLModel</code>, <code>Redux</code> ve hazır yönetim paneli paketleri projede <strong>hiç kullanılmamıştır</strong>. Yerlerine sırasıyla doğrudan <code>bcrypt</code>, <code>PyJWT</code>, SQLAlchemy 2 (<code>select()</code>), React Context + özel hook ve <code>react-router</code> (v7) kullanılmıştır. Asistan ve MCP modüllerinde büyük dosya hacmi nedeniyle sözlü savunma kapsamında çekirdek modüller (<code>modeller.py</code>, <code>kimlik.py</code>, <code>islemler.py</code>, <code>raporlar.py</code>, <code>butceler.py</code>, <code>para.ts</code>, <code>KorumaliRota.tsx</code>) birincil odak olarak belgelenmiştir.
+</div>
+
+<!-- ==================== SAYFA 5 ==================== -->
+<div class="sayfa-sonu"></div>
+<h2>6. Ekran Görüntüleri</h2>
+<p>Aşağıdaki ekran görüntüleri çalışan uygulamadan (temiz tohum verisi ve Kasım 2026 örnek bütçeleriyle) doğrudan alınmıştır.</p>
+
+<div class="ss-blok">
+  <figure class="sekil">
+    <img src="rapor-gorselleri/01-giris.png" alt="Budgie giriş ekranı" />
+    <figcaption><strong>Şekil 3 — Giriş Ekranı (<code>/giris</code>):</strong> OAuth2 password akışını kullanan, erişilebilir etiketlere (<code>label/htmlFor</code>) ve doğrulama/hata mesajlarına sahip kontrollü giriş formu. Kayıt ve giriş dışındaki tüm rotalar <code>KorumaliRota</code> ile korunur.</figcaption>
+  </figure>
+</div>
+
+<div class="ss-blok ss-ozel-buyuk">
+  <figure class="sekil">
+    <img src="rapor-gorselleri/02-ozet.png" alt="Aylık özet ve CSS bütçe doluluk çubukları" />
+    <figcaption><strong>Şekil 4 — Aylık Özet (<code>/?ay=2026-11</code>):</strong> URL'ye bağlı ay seçici, sunucuda tek SQL sorgusuyla hesaplanan toplam gelir (+36.500,00 TL), gider (-12.775,00 TL) ve net (+23.725,00 TL) kartları (E3) ile kategori dağılımı ve bütçe karşılaştırma analiz grafikleri.</figcaption>
+  </figure>
+</div>
+
+<div class="ss-blok">
+  <figure class="sekil">
+    <img src="rapor-gorselleri/03-islemler.png" alt="İşlemler listesi, süzgeçler ve CSV indir" />
+    <figcaption><strong>Şekil 5 — İşlemler Listesi (<code>/islemler</code>):</strong> URL parametreleriyle senkronize tarih aralığı, hesap, kategori ve tür süzgeçleri; tarih sırasıyla listeleme, sayfalama kontrolleri ve E4 kapsamında UTF-8 BOM'lu CSV dışa aktarma (<strong>CSV indir</strong>) düğmesi.</figcaption>
+  </figure>
+</div>
+
+<!-- ==================== SAYFA 6 ==================== -->
+<div class="sayfa-sonu"></div>
+<h2 style="margin-top:0;">6. Ekran Görüntüleri (devamı)</h2>
+
+<div class="ss-blok">
+  <figure class="sekil">
+    <img src="rapor-gorselleri/04-islem-formu.png" alt="Kontrollü işlem formu ve Türkçe tutar girişi" />
+    <figcaption><strong>Şekil 6 — Kontrollü İşlem Formu (<code>/islemler/yeni</code>):</strong> Ekleme ve düzenleme için ortak kullanılan kontrollü bileşen. Tutar alanı metin olarak tutulur; <code>"125,50"</code> Türkçe ondalık girişi gönderim anında <code>12550</code> kuruş tam sayısına dönüştürülür (Z8).</figcaption>
+  </figure>
+</div>
+
+<div class="ss-blok">
+  <figure class="sekil">
+    <img src="rapor-gorselleri/05-butceler.png" alt="Aylık bütçeler sayfası" />
+    <figcaption><strong>Şekil 7 — Aylık Bütçeler (<code>/butceler?ay=2026-11</code>):</strong> Kategori başına aylık harcama sınırı ekleme/düzenleme/silme ekranı ve saf CSS ile çizilen <code>ButceCubugu</code> bileşenleri (<strong>Kira %110 kırmızı / Aşıldı</strong>, <strong>Market %85 turuncu / Sınıra yakın</strong>, <strong>Ulaşım %32 normal</strong>). Çift bütçe DB <code>UniqueConstraint</code> ile HTTP <code>409</code> döner (Z6, E3).</figcaption>
+  </figure>
+</div>
+
+<div class="ss-blok">
+  <figure class="sekil">
+    <img src="rapor-gorselleri/06-yonetim.png" alt="Yönetici paneli anonim özet ve varsayılan kategoriler" />
+    <figcaption><strong>Şekil 8 — Yönetici Paneli (<code>/yonetim</code>):</strong> Yalnızca <code>rol='yonetici'</code> erişebilir (diğer rollere <code>403</code>). Kullanıcıların kişisel işlemleri gösterilmez; yalnızca anonim toplam istatistikler ve varsayılan kategori yönetimi yer alır (§5.1).</figcaption>
+  </figure>
+</div>
+
+<!-- ==================== SAYFA 7 ==================== -->
+<div class="sayfa-sonu"></div>
+<h2>7. Test Özeti, Sahiplik (Z5) Doğrulaması ve Ek Puan (E1–E5)</h2>
+<p>
+  Otomatik test paketi <code>pytest</code> ve FastAPI <code>TestClient</code> ile her test için geçici, izole bir SQLite veritabanı üzerinde çalışır. Varsayılan koşumda (<code>sunucu/pytest.ini</code>) <strong>21 test dosyasındaki 181 testin tamamı geçer</strong> (gerçek <code>GEMINI_API_KEY</code> gerektiren 1 opsiyonel canlı duman testi varsayılan olarak hariç tutulur).
+</p>
+
+<div class="iki-sutun">
+  <table class="kompakt">
+    <thead>
+      <tr>
+        <th>Test Grubu (Dosyalar)</th>
+        <th style="width:16%; text-align:right;">Test</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>Kimlik &amp; Güvenlik (<code>test_kimlik</code> 7, <code>test_guvenlik</code> 4)</td><td style="text-align:right;"><strong>11</strong></td></tr>
+      <tr><td>Veritabanı &amp; Tohum (<code>test_veritabani</code> 11, <code>test_tohum</code> 1)</td><td style="text-align:right;"><strong>12</strong></td></tr>
+      <tr><td>Hesaplar (<code>test_hesaplar.py</code>)</td><td style="text-align:right;"><strong>8</strong></td></tr>
+      <tr><td>Kategoriler (<code>test_kategoriler.py</code>)</td><td style="text-align:right;"><strong>5</strong></td></tr>
+      <tr><td>İşlemler &amp; CSV / Eşleşme (<code>test_islemler.py</code>)</td><td style="text-align:right;"><strong>9</strong></td></tr>
+      <tr><td>Bütçeler &amp; DB Tekilliği (<code>test_butceler.py</code>)</td><td style="text-align:right;"><strong>9</strong></td></tr>
+      <tr><td>Aylık Rapor &amp; Grafikler (<code>test_raporlar.py</code>)</td><td style="text-align:right;"><strong>10</strong></td></tr>
+      <tr><td>Yönetim &amp; Gizlilik (<code>test_yonetim.py</code>)</td><td style="text-align:right;"><strong>6</strong></td></tr>
+      <tr><td>Banka Dökümü İçe Aktarma (<code>test_ice_aktarma.py</code>)</td><td style="text-align:right;"><strong>9</strong></td></tr>
+      <tr><td>Tekrarlayan İşlemler (<code>test_tekrarlayan.py</code>)</td><td style="text-align:right;"><strong>6</strong></td></tr>
+      <tr><td>Asistan Birim, API, Eval (6 dosya, 1 canlı hariç)</td><td style="text-align:right;"><strong>78</strong></td></tr>
+      <tr><td>MCP Altyapı, PAT, Protokol (3 dosya)</td><td style="text-align:right;"><strong>18</strong></td></tr>
+      <tr><td><strong>Toplam Çalıştırılan Pytest Testi (O8: ≥15)</strong></td><td style="text-align:right;"><strong>181</strong></td></tr>
+    </tbody>
+  </table>
+
+  <table class="kompakt">
+    <thead>
+      <tr>
+        <th style="width:28%;">Ek / Kontrol</th>
+        <th>Uygulama ve Doğrulama</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>E1 Güvenlik</strong></td><td>STRIDE tehdit modeli (<code>docs/tehdit-modeli.md</code>), <code>/auth/token</code> hız sınırı (<code>429</code>), güvenlik başlıkları (CSP, XFO, nosniff vb.), <code>DELETE /auth/ben</code> tam veri temizliği.</td></tr>
+      <tr><td><strong>E2 Dağıtım &amp; CI</strong></td><td><code>docker-compose.yml</code> (<code>sunucu</code> + Nginx <code>istemci</code> + kalıcı volume) ve <code>.github/workflows/ci.yml</code> (her push/PR'da pytest, tsc, lint, build, compose build).</td></tr>
+      <tr><td><strong>E3 SQL Toplama</strong></td><td><code>RaporServisi.aylik_ozet</code> <code>func.sum</code> + <code>group_by</code> ile tek sorguda toplar; <code>uq_butceler_kullanici_kategori_ay</code> <code>409</code> döner.</td></tr>
+      <tr><td><strong>E4 CSV Aktarım</strong></td><td><code>GET /islemler/disa-aktar</code> (<code>media_type="text/csv"</code>) ve CSV/XLSX döküm önizleme/aktarım (<code>dosya_sha256</code> <code>409</code>, çakışma uyarısı).</td></tr>
+      <tr><td><strong>E5 Tekrarlayan</strong></td><td><code>/tekrarlayan-islemler</code> CRUD, otomatik dönem üretimi, savepoint koruması ve kesişen dönem <code>409</code> engeli.</td></tr>
+      <tr><td><strong>Ön Yüz</strong></td><td><code>npx tsc --noEmit</code> (0 hata), <code>npm run lint</code> (0 hata), <code>npm run build</code> (başarılı; paket boyutu uyarısı README'de belgelendi).</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<h3>Z5 — Sahiplik ve Yetki Testi Eşleme Tablosu</h3>
+<table class="kompakt">
+  <thead>
+    <tr>
+      <th style="width:27%;">Uç Nokta Grubu</th>
+      <th style="width:22%;">Doğrulanan Durumlar</th>
+      <th style="width:51%;">İlgili Test Fonksiyonu</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td><code>/hesaplar</code>, <code>/hesaplar/{id}</code></td><td><code>401</code>, yabancı GET/PUT/DELETE <code>404</code></td><td><code>test_baska_kullanicinin_hesabina_erisim_404</code>, <code>test_hesap_uc_noktalari_kimliksiz_401</code></td></tr>
+    <tr><td><code>/kategoriler</code>, <code>/kategoriler/{id}</code></td><td><code>401</code>, yabancı <code>404</code>, varsayılan <code>403</code></td><td><code>test_kategoriler_listeleme_ve_tur_suzgeci</code>, <code>test_kategori_silme_kurallari</code></td></tr>
+    <tr><td><code>/islemler</code>, <code>/islemler/{id}</code>, <code>/eslesme</code>, <code>/disa-aktar</code></td><td><code>401</code>, yabancı GET/PUT/DELETE/PATCH ve yabancı hesap/kategori <code>404</code></td><td><code>test_islem_baska_kullanicinin_hesabi_veya_kategorisi_404_is_04</code>, <code>test_baska_kullanicinin_islemine_erisim_404_is_06</code>, <code>test_islem_uc_noktalari_kimliksiz_401</code></td></tr>
+    <tr><td><code>/butceler</code>, <code>/butceler/{id}</code></td><td><code>401</code>, yabancı GET/PUT/DELETE ve yabancı kategori <code>404</code>, çift <code>409</code></td><td><code>test_butce_kullanici_izolasyonu_ve_yabanci_butce_404_bt_03</code>, <code>test_gecersiz_butce_verileri_422_ve_yabanci_kategori_404_bt_04</code></td></tr>
+    <tr><td><code>/raporlar/aylik</code>, <code>/raporlar/grafikler</code></td><td><code>401</code>, iki kullanıcı izolasyonu, geçersiz ay <code>422</code></td><td><code>test_aylik_ozet_tarih_sinirlari_ve_kullanici_izolasyonu_ao_02</code>, <code>test_grafik_raporu_eslendi_haric_ve_kullanici_izolasyonu</code></td></tr>
+    <tr><td><code>/hesaplar/{id}/dokumler*</code></td><td><code>401</code>, yabancı banka profili <code>404</code></td><td><code>test_da_04_baska_kullanicinin_profiline_erisim_404_ve_kimliksiz_401</code></td></tr>
+    <tr><td><code>/tekrarlayan-islemler*</code></td><td><code>401</code>, yabancı kural GET/PUT/DELETE <code>404</code></td><td><code>test_tekrarlayan_kullanici_izolasyonu_404_ve_kimliksiz_401</code></td></tr>
+    <tr><td><code>/yonetim/*</code></td><td><code>401</code>, normal kullanıcı <code>403</code>, özel kategori <code>404</code></td><td><code>test_yonetim_uc_noktalari_kimliksiz_401_ve_normal_kullanici_403</code>, <code>test_yonetim_ozel_kategoriye_erisim_404</code></td></tr>
+    <tr><td><code>/asistan/*</code> &amp; <code>/auth/mcp-anahtarlari*</code></td><td><code>401</code>, yabancı oturum / anahtar <code>404</code>, belirteç ayrımı</td><td><code>test_oturum_crud_ve_baska_kullanici_404</code>, <code>test_mcp_anahtar_idor_ve_belirtec_ayrimi</code></td></tr>
+  </tbody>
+</table>
+
+<h2>8. Kaynaklar ve YZ Kullanımı</h2>
+<p>WP (IST4017) yönergesi §7.5 uyarınca geliştirme ve dokümantasyon sürecinde yararlanılan yapay zekâ aracı aşağıda beyan edilmiştir:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th style="width:20%;">Araç</th>
+      <th style="width:31%;">Ne için?</th>
+      <th style="width:26%;">Etkilenen dosyalar</th>
+      <th style="width:23%;">Nasıl doğrulandı?</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Gemini / Antigravity</strong></td>
+      <td>Mimari ve veri modeli tasarımı; arka uç (FastAPI/SQLAlchemy 2) ve ön yüz (React 19/TypeScript) kod geliştirme desteği</td>
+      <td><code>sunucu/app/*.py</code>,<br/><code>istemci/src/**/*.{ts,tsx}</code></td>
+      <td><code>pytest</code> (181 test), <code>tsc --noEmit</code>, <code>eslint</code>, <code>vite build</code>, elle inceleme</td>
+    </tr>
+    <tr>
+      <td><strong>Gemini / Antigravity</strong></td>
+      <td>Çoklu ajan asistan (LangGraph), salt-okunur MCP katmanı ve E1–E5 test/hata ayıklama desteği</td>
+      <td><code>sunucu/app/asistan/*</code>,<br/><code>sunucu/app/mcp_sunucu/*</code>,<br/><code>sunucu/tests/test_*.py</code></td>
+      <td>İzole DB testleri, deterministik eval testleri, 401/403/404/409/422 kontrolleri</td>
+    </tr>
+    <tr>
+      <td><strong>Gemini / Antigravity</strong></td>
+      <td>Proje kural uyum denetimi, README güncellemesi, teknik belgeler ve bu PDF raporun düzenlenmesi</td>
+      <td><code>README.md</code>, <code>docs/*.md</code>,<br/><code>docs/rapor.html</code>, <code>rapor.pdf</code></td>
+      <td><code>proje-kurallari.pdf</code> maddeleriyle karşılaştırma ve görsel PDF incelemesi</td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="vurgu-kutu">
+  <strong>Gizlilik ve Sorumluluk Beyanı:</strong> Geliştirme sürecinde gerçek <code>.env</code> dosyası, üretim <code>SECRET_KEY</code> değeri veya herhangi bir gerçek kişisel/finansal veri YZ araçlarıyla paylaşılmamıştır. Yalnızca sentetik tohum verileri (<code>demo</code>, <code>yonetici</code>) kullanılmıştır.
+</div>
+
+<h3>Başlıca Teknik Kaynaklar</h3>
+<ul style="font-size:7.6pt; columns:2; column-gap:16px; margin-bottom:2px;">
+  <li>FastAPI Resmi Dokümantasyonu — <code>fastapi.tiangolo.com</code></li>
+  <li>SQLAlchemy 2.0 ORM ve <code>select()</code> Rehberi — <code>docs.sqlalchemy.org</code></li>
+  <li>Pydantic v2 Dokümantasyonu — <code>docs.pydantic.dev</code></li>
+  <li>React 19 &amp; React Router 7 Dokümantasyonu — <code>react.dev</code>, <code>reactrouter.com</code></li>
+  <li>LangGraph &amp; SQLite Checkpointer — <code>langchain-ai.github.io/langgraph</code></li>
+  <li>Model Context Protocol Python SDK — <code>modelcontextprotocol.io</code></li>
+  <li>OWASP STRIDE &amp; Web Güvenlik Başlıkları — <code>owasp.org</code></li>
+  <li>WP (IST4017) 2026–2027 Güz Dönem Projeleri Yönergesi</li>
+</ul>
+
+<div class="alt-not">
+  <strong>Teslim Notu:</strong> 3–5 dakikalık sesli demo videosu depo dışında ayrı bir bağlantı olarak ders teslim formuna eklenecektir.
+</div>
+
+</body>
+</html>
