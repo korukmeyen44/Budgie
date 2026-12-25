@@ -6,9 +6,9 @@ Kaynak: WP (IST4017) Dönem Projeleri, 2026–2027 Güz, §5.4–5.7 ve §7.1–
 
 | Katman | Araçlar |
 | --- | --- |
-| Önyüz | React 19, TypeScript, Vite, `react-router`, `react-markdown`, `remark-gfm` |
+| Önyüz | React 19, TypeScript, Vite, `react-router`, `recharts`, `react-markdown`, `remark-gfm` |
 | Stil | Düz CSS, Flexbox ve Grid |
-| Arka uç | Python 3.12, FastAPI, Pydantic 2, LangGraph, `langchain-core`, `langchain-google-genai`, `mcp`, `opentelemetry-api` |
+| Arka uç | Python 3.12, FastAPI, Pydantic 2, `openpyxl`, LangGraph, `langchain-core`, `langchain-google-genai`, `mcp`, `opentelemetry-api` |
 | Kalıcılık | SQLAlchemy 2 (bildirimsel model ve `select()`), SQLite (`budgie.db` + `langgraph-checkpoint-sqlite` ile `budgie_asistan_checkpoint.db`) |
 | Kimlik doğrulama | bcrypt, PyJWT, OAuth2 password akışı, pydantic-settings |
 | Test | pytest, FastAPI `TestClient`, `npx tsc --noEmit` |
@@ -129,11 +129,14 @@ Budgie, ürün gereksinimlerinde yer alan yapay zekâ destekli kişisel finans a
 | `langgraph-checkpoint-sqlite==3.2.0` | `SqliteSaver` (`CheckpointYoneticisi`) ile oturum durumunu ve askıdaki HITL onaylarını ana `budgie.db` şemasından izole biçimde `budgie_asistan_checkpoint.db` dosyasında kalıcı saklar. |
 | `langchain-core==1.9.5` | Standart `BaseMessage` mesaj tipleri, `StructuredTool` araç bağlama arayüzü ve `RunnableConfig` soyutlamasıyla graf ve testlerdeki sahte model (`FakeChatModel`) arayüzünü tek biçimde taşır. |
 | `langchain-google-genai==4.6.0` | `GeminiModelSaglayici` içinde `ChatGoogleGenerativeAI` üzerinden hızlı (`gemini-2.5-flash`) ve güçlü (`gemini-2.5-pro`) Google Gemini modellerini tembel (lazy) biçimde başlatır; `GEMINI_API_KEY` yokken sunucu açılışını engellemez. |
+| `openpyxl==3.1.5` | E4 banka dökümü içe aktarma kapsamında `.xlsx` Excel ekstrelerini okuyup ayrıştırmak (`sunucu/app/dokum_ayristirici.py`) için kullanılır. |
+| `opentelemetry-api==1.46.1` | Asistan grafı ve araç çağrılarında yapısal izleme ve gözlemlenebilirlik (`sunucu/app/asistan/gunluk.py`) için hafif API katmanı olarak kullanılır. |
 
 ### Eklenen JavaScript kütüphaneleri (`istemci/package.json`)
 
 | Paket ve bildirim / kurulu sürüm | Kullanım amacı ve gerekçesi |
 | --- | --- |
+| `recharts@^3.11.3` | Özet sayfasındaki ek analiz grafiklerini (aylık trend, kategori dağılımı, günlük kümülatif harcama ve bütçe karşılaştırma) çizer. **Z7 kapsamında zorunlu olan bütçe doluluk çubuğu (`ButceCubugu.tsx`) `recharts` kullanmaz; tamamen düz CSS ile çizilir.** |
 | `react-markdown@^10.1.0` (kurulu `10.1.0`) | Asistan yanıtlarındaki Markdown metinlerini güvenli React öğelerine dönüştürür. Ham HTML render etme (`rehype-raw`) kesinlikle kullanılmaz ve kapalıdır. |
 | `remark-gfm@^4.0.1` (kurulu `4.0.1`) | Dönemsel karşılaştırma, kategori özeti ve projeksiyon yanıtlarındaki GitHub Flavored Markdown (GFM) tablolarını ve listelerini biçimlendirir. |
 

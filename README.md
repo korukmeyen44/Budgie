@@ -1,14 +1,18 @@
 # Budgie
 
-Budgie, kullanıcıların hesaplarını, gelir ve giderlerini ve aylık bütçelerini takip edebileceği bir kişisel bütçe uygulamasıdır. Mevcut geliştirme aşamasında FastAPI ve SQLite altyapısı, React ve TypeScript ana ekranı ve veri modeli tasarımı hazır.
+Budgie, kullanıcıların hesaplarını, gelir ve giderlerini, aylık bütçelerini ve tekrarlayan ödemelerini takip edebileceği kişisel bir bütçe uygulamasıdır. Çekirdek zorunlu gereksinimler (Z1–Z8), ortak asgari koşullar (O1–O10) ve ek puan özellikleri (E1–E5) tamamlanmış olup proje ayrıca isteğe bağlı çoklu ajan finansal asistan (`/asistan`) ve salt-okunur MCP katmanı (`/mcp`) içerir.
 
 ## Proje yapısı
 
-| Dizin | İçerik |
+| Dizin / Dosya | İçerik |
 | --- | --- |
-| `sunucu/` | FastAPI uygulaması, SQLite bağlantısı ve Python bağımlılıkları |
-| `istemci/` | React, TypeScript, React Router ve Vite |
-| `docs/` | [Ürün gereksinimleri](docs/urun-gereksinimleri.md), [akışlar ve kabul ölçütleri](docs/akislar-ve-kabul-olcutleri.md), [modül mimarisi](docs/budgie-modul-mimarisi.md), [ER diyagramı](docs/er-diyagrami.md), [tehdit modeli](docs/tehdit-modeli.md) ve [teknik gereksinimler](docs/teknik-gereksinimler.md) |
+| `sunucu/` | FastAPI uygulaması, SQLAlchemy 2 + SQLite veri katmanı, testler ve Python bağımlılıkları |
+| `istemci/` | React 19, TypeScript, React Router 7, Vite ve düz CSS arayüz |
+| `rapor.pdf` | WP (IST4017) teslim raporu (PDF, kaynak HTML: [docs/rapor.html](docs/rapor.html)) |
+| `docs/` | [Ürün gereksinimleri](docs/urun-gereksinimleri.md), [akışlar ve kabul ölçütleri](docs/akislar-ve-kabul-olcutleri.md), [modül mimarisi](docs/budgie-modul-mimarisi.md), [ER diyagramı](docs/er-diyagrami.md), [tehdit modeli](docs/tehdit-modeli.md), [teknik gereksinimler](docs/teknik-gereksinimler.md), [teslim ve değerlendirme](docs/teslim-ve-degerlendirme.md) ve rapor ekran görüntüleri (`docs/rapor-gorselleri/`) |
+| `sunum/` | Çevrimdışı 15 slaytlık teknik mimari sunumu ve SVG diyagramlar |
+| `docker-compose.yml` | `sunucu` ve Nginx ters vekilli `istemci` konteyner dağıtımı (E2) |
+| `.github/workflows/ci.yml` | Her `push` ve `pull_request` olayında `pytest`, `typecheck`, `lint`, `build` ve Docker doğrulaması (E2) |
 
 ## Yerel kurulum
 
@@ -40,6 +44,11 @@ Set-Location sunucu
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 
+> **Not (Windows):** Önceki bir koşudan kalan `.pytest_cache/tmp` dosyalarında izin veya kilit hatası görülürse geçici dizini dışarı vererek çalıştırın:
+> ```powershell
+> .\.venv\Scripts\python.exe -m pytest -v --basetemp="$env:TEMP\budgie_pytest"
+> ```
+
 Varsayılan `pytest` çalıştırması (`sunucu/pytest.ini` içindeki `addopts = -m "not canli_llm"` ayarı sayesinde) gerçek `GEMINI_API_KEY` olmadan `test_asistan_*` birim, API ve deterministik AI eval testlerini çalıştırır; canlı LLM duman testlerini atlar.
 
 - Sadece asistan birim, API ve eval testlerini çalıştırmak için:
@@ -59,7 +68,7 @@ npm ci
 npm run dev
 ```
 
-Vite, geliştirme adresini terminalde gösterir. Varsayılan adres [localhost:5173](http://localhost:5173/).
+Kilit dosyası olmadan sıfırdan kurulum gerekiyorsa `npm ci` yerine `npm install` çalıştırılabilir. Vite, geliştirme adresini terminalde gösterir. Varsayılan adres [localhost:5173](http://localhost:5173/).
 
 ## Kontroller
 
@@ -70,6 +79,48 @@ npm run typecheck
 npm run lint
 npm run build
 ```
+
+## Uç nokta özeti
+
+Kimlik doğrulama ve sağlık dışında tüm REST uç noktaları JWT Bearer (`Authorization: Bearer <token>`) gerektirir. Başka kullanıcıya ait kişisel kaynaklarda bilgi sızdırmamak için HTTP `404` döndürülür (Z5).
+
+| Grup | Metot | Yol | Erişim / Rol | Açıklama ve temel kodlar |
+| --- | --- | --- | --- | --- |
+| **Sistem** | `GET` | `/saglik` | Açık | SQLite bağlantı denetimi (`200`, `503`) |
+| **Kimlik** | `POST` | `/auth/kayit` | Açık | Yeni `kullanici` hesabı (`201`, `409`, `422`) |
+| | `POST` | `/auth/token` | Açık | OAuth2 form-encoded giriş; IP hız sınırlı (`200`, `401`, `429`) |
+| | `GET` | `/auth/ben` | JWT | Oturumdaki kullanıcı bilgisi (`200`, `401`) |
+| | `DELETE` | `/auth/ben` | JWT | Hesabı ve tüm kullanıcı verilerini siler (`204`, `401`, `409`) |
+| **MCP Anahtarları** | `GET` | `/auth/mcp-anahtarlari` | JWT | `bg_mcp_` PAT listesi, ham anahtar gizli (`200`, `401`) |
+| | `POST` | `/auth/mcp-anahtarlari` | JWT | Tek seferlik `bg_mcp_` anahtarı üretir (`201`, `401`, `409`, `422`) |
+| | `DELETE` | `/auth/mcp-anahtarlari/{anahtar_id}` | Sahibi | Anahtarı iptal eder (`204`, `401`, `404`) |
+| **Hesaplar** | `GET` / `POST` | `/hesaplar` | Kullanıcı | Kendi hesapları (güncel bakiye hesaplı) / oluştur (`200`/`201`, `401`, `422`) |
+| | `GET` / `PUT` / `DELETE` | `/hesaplar/{hesap_id}` | Sahibi | Tekil okuma, güncelleme, silme (`200`/`204`, `401`, `404`, `422`) |
+| **Banka Dökümü (E4)** | `GET` | `/hesaplar/{hesap_id}/dokumler` | Sahibi | Yüklenmiş döküm geçmişi (`200`, `401`, `404`) |
+| | `POST` | `/hesaplar/{hesap_id}/dokumler/onizle` | Sahibi | CSV/XLSX önizleme ve çakışma uyarısı (`200`, `401`, `404`, `409`, `422`) |
+| | `POST` | `/hesaplar/{hesap_id}/dokumler` | Sahibi | Dökümü toplu içe aktarma (`201`, `401`, `404`, `409`, `422`) |
+| **Kategoriler** | `GET` / `POST` | `/kategoriler` | Kullanıcı | Varsayılan + özel kategoriler / özel kategori ekle (`200`/`201`, `401`, `409`, `422`) |
+| | `DELETE` | `/kategoriler/{kategori_id}` | Sahibi | Kendi özel kategorisini sil (`204`, `401`, `403`, `404`, `409`) |
+| **İşlemler** | `GET` | `/islemler` | Kullanıcı | Süzgeç (`baslangic`, `bitis`, `hesapId`, `kategoriId`, `tur`, `eslendi`) + sayfalama (`sayfa`, `boyut`) (`200`, `401`, `422`) |
+| | `POST` | `/islemler` | Kullanıcı | Yeni işlem; tutar kuruş `StrictInt > 0` (`201`, `401`, `404`, `422`) |
+| | `GET` | `/islemler/disa-aktar` | Kullanıcı | Süzgeçli UTF-8 BOM CSV (`text/csv`) (`200`, `401`, `422`) |
+| | `GET` / `PUT` / `DELETE` | `/islemler/{islem_id}` | Sahibi | İşlem detayı, güncelleme, silme (`200`/`204`, `401`, `404`, `422`) |
+| | `PATCH` | `/islemler/{islem_id}/eslesme` | Sahibi | Tekrarlayan kural eşleşme durumu (`200`, `401`, `404`, `422`) |
+| **Bütçeler** | `GET` / `POST` | `/butceler` | Kullanıcı | Aylık bütçeler (`?ay=YYYY-AA`) / oluştur (`200`/`201`, `401`, `404`, `409`, `422`) |
+| | `GET` / `PUT` / `DELETE` | `/butceler/{butce_id}` | Sahibi | Bütçe detayı, sınır güncelleme, silme (`200`/`204`, `401`, `404`, `422`) |
+| **Raporlar** | `GET` | `/raporlar/aylik` | Kullanıcı | Tek SQL sorgulu aylık özet ve bütçe doluluğu (`200`, `401`, `422`) |
+| | `GET` | `/raporlar/grafikler` | Kullanıcı | Aylık trend ve günlük kümülatif grafik verisi (`200`, `401`, `422`) |
+| **Tekrarlayan (E5)** | `GET` / `POST` | `/tekrarlayan-islemler` | Kullanıcı | Kuralları listele / yeni kural (`200`/`201`, `401`, `404`, `409`, `422`) |
+| | `POST` | `/tekrarlayan-islemler/uret` | Kullanıcı | Eksik dönem işlemlerini manuel üret (`200`, `401`, `422`) |
+| | `GET` / `PUT` / `DELETE` | `/tekrarlayan-islemler/{kural_id}` | Sahibi | Kural detayı, güncelleme, silme (`200`/`204`, `401`, `404`, `409`, `422`) |
+| **Yönetim** | `GET` | `/yonetim/ozet` | `yonetici` | Anonim sistem özeti; kişisel işlem verisi yok (`200`, `401`, `403`) |
+| | `GET` / `POST` | `/yonetim/kategoriler` | `yonetici` | Varsayılan kategoriler listele / ekle (`200`/`201`, `401`, `403`, `409`, `422`) |
+| | `PUT` / `DELETE` | `/yonetim/kategoriler/{kategori_id}` | `yonetici` | Varsayılan kategori güncelle / sil (`200`/`204`, `401`, `403`, `404`, `409`, `422`) |
+| **Asistan** | `GET` / `POST` | `/asistan/oturumlar` | JWT | Sohbet oturumlarını listele / aç (`200`/`201`, `401`, `422`) |
+| | `GET` / `DELETE` | `/asistan/oturumlar/{oturum_id}` | Sahibi | Oturum mesajları / silme (`200`/`204`, `401`, `404`) |
+| | `POST` | `/asistan/oturumlar/{oturum_id}/mesajlar` | Sahibi | SSE mesaj akışı (`200`, `401`, `404`, `409`, `422`, `429`, `503`) |
+| | `POST` | `/asistan/oturumlar/{oturum_id}/eylem-karari` | Sahibi | HITL taslak onay/red (`200`, `401`, `404`, `409`, `422`, `429`) |
+| **MCP** | `POST` / `GET` / `DELETE` | `/mcp` (ve `/mcp/`) | `bg_mcp_` PAT | Streamable HTTP salt-okunur 8 araç + 4 prompt (`200`, `401`, `429`, `503`) |
 
 ## Ek özellikler (E1–E5)
 
@@ -166,3 +217,21 @@ npm run build
   ```powershell
   .\.venv\Scripts\python.exe -m pytest -k mcp -v
   ```
+
+## Ek kütüphane gerekçeleri
+
+- **`recharts` (`istemci/`):** Özet sayfasındaki ek analiz grafikleri (aylık trend, kategori dağılımı, günlük harcama ve bütçe karşılaştırma) için kullanılır. Z7 kapsamındaki zorunlu bütçe doluluk çubuğu (`ButceCubugu.tsx`) ek kütüphane olmadan saf CSS ile çizilir.
+- **`openpyxl` (`sunucu/`):** E4 banka dökümü içe aktarma kapsamında `.xlsx` Excel ekstrelerini ayrıştırmak için kullanılır.
+- **`langgraph`, `langgraph-checkpoint-sqlite`, `langchain-core`, `langchain-google-genai` (`sunucu/`):** Adaptive Supervisor çoklu ajan finansal asistan (`/asistan`) grafı, ayrı checkpoint veritabanı ve HITL onay mekanizması için kullanılır.
+- **`mcp` (`sunucu/`):** Resmi Model Context Protocol Python SDK ile salt-okunur `/mcp` Streamable HTTP sunucusu için kullanılır.
+- **`opentelemetry-api` (`sunucu/`):** Asistan grafı ve araç çağrılarında yapısal gözlemlenebilirlik API katmanıdır.
+- **`react-markdown`, `remark-gfm` (`istemci/`):** Asistan yanıtlarındaki Markdown tablolarını ham HTML render kapalı biçimde güvenli React öğelerine dönüştürür.
+- Yasaklanan kütüphaneler (`passlib`, `python-jose`, `SQLModel`, `Redux`, hazır yönetim paneli) projede **kullanılmamıştır**. Sürüm ve ayrıntılar için [docs/teknik-gereksinimler.md](docs/teknik-gereksinimler.md) ve `rapor.pdf` belgelerine bakın.
+
+## Bilinen eksikler ve sınırlar
+
+- **Demo videosu:** 3–5 dakikalık sesli demo videosu depo dışında ayrı bir bağlantı olarak ders teslim formuna eklenecektir.
+- **Bellek içi hız sınırlama:** `HizSinirlayici` bellek içi (in-memory) çalıştığından tek worker süreçli dağıtıma uygundur; çok worker'lı üretim ortamında Redis gibi paylaşımlı bir depo kullanılmalıdır.
+- **Harici LLM anahtarı:** `/asistan` uç noktasında gerçek model yanıtları `GEMINI_API_KEY` gerektirir. Anahtar boşken çekirdek uygulama, E1–E5 özellikleri ve salt-okunur `/mcp` katmanı eksiksiz çalışır; yalnız asistan mesaj gönderimi `503` döndürür.
+- **İstemci paket boyutu uyarısı:** `npm run build` çıktısında grafik ve Markdown bağımlılıkları nedeniyle `>500 kB` tek chunk uyarısı görülür; işlevselliği etkilemez, ileride rota bazlı kod bölmeyle azaltılabilir.
+- **SQLite ölçeği:** Tek yazarlı (single-writer) yapısı bireysel/okul projesi ölçeği için uygundur; yoğun eşzamanlı yazmalı çok kullanıcılı üretimde PostgreSQL'e geçiş önerilir.
