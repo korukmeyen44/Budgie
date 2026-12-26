@@ -1,4 +1,6 @@
 .env
+.env.*
+!.env.example
 .venv/
 __pycache__/
 .pytest_cache/
@@ -15,3 +17,13 @@ istemci/vendor/
 *.db*
 *.log
 .local/
+.superpowers/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
