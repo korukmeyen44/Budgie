@@ -236,7 +236,7 @@
       border-radius: 2px;
     }
     .sekil.er-sekil img {
-      max-height: 78mm;
+      max-height: 64mm;
     }
     .sekil figcaption {
       font-size: 6.7pt;
@@ -345,7 +345,7 @@
     </div>
     <div class="kunye-oge">
       <strong>Depo / Dal</strong>
-      <a href="https://github.com/korukmeyen44/Budgie">github.com/korukmeyen44/Budgie</a> (<code>demo</code>)
+      <a href="https://github.com/korukmeyen44/Budgie">github.com/korukmeyen44/Budgie</a> (<code>main</code>)
     </div>
     <div class="kunye-oge">
       <strong>Teknoloji Yığını</strong>
@@ -353,7 +353,7 @@
     </div>
     <div class="kunye-oge">
       <strong>Teslim Tarihi</strong>
-      25 Aralık 2026
+      26 Aralık 2026
     </div>
   </div>
 </header>
@@ -495,13 +495,13 @@
       <td><code>kategoriler</code></td>
       <td><code>id</code>, <code>kullanici_id</code> (nullable), <code>ad</code>, <code>tur</code></td>
       <td>N–1 kullanıcı (boş = varsayılan); 1–N işlem/bütçe (<code>RESTRICT</code>)</td>
-      <td><code>CHECK tur IN ('gelir','gider')</code>; kısmi benzersizlik indeksi (büyük/küçük harf duyarsız)</td>
+      <td><code>CHECK tur IN ('gelir','gider')</code>; ad + tür tekilliği uygulama katmanında <code>casefold()</code> ile denetlenir (409)</td>
     </tr>
     <tr>
       <td><code>islemler</code></td>
       <td><code>id</code>, <code>kullanici_id</code>, <code>hesap_id</code>, <code>kategori_id</code>, <code>tutar_kurus</code>, <code>tarih</code>, <code>aciklama</code>, <code>eslendi</code>, <code>tekrarlayan_islem_id</code></td>
       <td>N–1 hesap (bileşik FK), kategori (<code>RESTRICT</code>), döküm (<code>RESTRICT</code>), kural (<code>SET NULL</code>)</td>
-      <td><code>CHECK tutar_kurus &gt; 0</code>; <code>UNIQUE(tekrarlayan_islem_id, tekrarlayan_donem)</code>; eşleşme tutarlılık <code>CHECK</code></td>
+      <td><code>CHECK tutar_kurus &gt; 0</code>; <code>UNIQUE(tekrarlayan_islem_id, tekrarlayan_ay)</code>; otomatik işlem eşlenemez <code>CHECK</code></td>
     </tr>
     <tr>
       <td><code>butceler</code></td>
@@ -511,13 +511,13 @@
     </tr>
     <tr>
       <td><code>ice_aktarmalar</code></td>
-      <td><code>id</code>, <code>kullanici_id</code>, <code>hesap_id</code>, <code>dosya_sha256</code>, <code>bicim</code>, sayım alanları</td>
+      <td><code>id</code>, <code>kullanici_id</code>, <code>hesap_id</code>, <code>dosya_sha256</code>, <code>bicim</code>, <code>durum</code>, <code>dosya_adi</code></td>
       <td>N–1 hesap (bileşik FK, <code>CASCADE</code>); 1–N işlem (<code>RESTRICT</code>)</td>
-      <td><code>UNIQUE(kullanici_id, dosya_sha256)</code>; <code>CHECK bicim IN ('csv','xlsx')</code>; toplam satır tutarlılık <code>CHECK</code></td>
+      <td><code>UNIQUE(id, hesap_id, kullanici_id)</code> (bileşik FK hedefi); <code>CHECK bicim IN ('csv','xlsx')</code>; <code>CHECK durum IN ('tamamlandi','hatali')</code>; aynı dosya (<code>dosya_sha256</code>) uygulama katmanında <code>409</code></td>
     </tr>
     <tr>
       <td><code>tekrarlayan_islemler</code></td>
-      <td><code>id</code>, <code>kullanici_id</code>, <code>hesap_id</code>, <code>kategori_id</code>, <code>tutar_kurus</code>, <code>gun</code>, <code>baslangic_ayi</code>, <code>bitis_ayi</code>, <code>aktif</code></td>
+      <td><code>id</code>, <code>kullanici_id</code>, <code>hesap_id</code>, <code>kategori_id</code>, <code>tutar_kurus</code>, <code>gun</code>, <code>baslangic_ayi</code>, <code>bitis_ayi</code>, <code>etkin</code></td>
       <td>N–1 hesap (bileşik FK), kategori (<code>RESTRICT</code>); 1–N üretilen işlem</td>
       <td><code>CHECK tutar_kurus &gt; 0</code>; <code>CHECK gun BETWEEN 1 AND 31</code>; dönem biçim ve sıra <code>CHECK</code> kısıtları</td>
     </tr>
@@ -938,7 +938,7 @@
 </ul>
 
 <div class="alt-not">
-  <strong>Teslim Notu:</strong> 3–5 dakikalık sesli demo videosu depo dışında ayrı bir bağlantı olarak ders teslim formuna eklenecektir.
+  <strong>Teslim Notu:</strong> 3–5 dakikalık sesli demo videosu depo dışında tutulmaktadır; bağlantısı ders teslim formuna eklenmiştir.
 </div>
 
 </body>

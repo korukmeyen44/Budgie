@@ -230,7 +230,7 @@ Kimlik doğrulama ve sağlık dışında tüm REST uç noktaları JWT Bearer (`A
 
 ## Bilinen eksikler ve sınırlar
 
-- **Demo videosu:** 3–5 dakikalık sesli demo videosu depo dışında ayrı bir bağlantı olarak ders teslim formuna eklenecektir.
+- **Demo videosu:** 3–5 dakikalık sesli demo videosu depoda tutulmaz; bağlantısı ders teslim formuna eklenmiştir.
 - **Bellek içi hız sınırlama:** `HizSinirlayici` bellek içi (in-memory) çalıştığından tek worker süreçli dağıtıma uygundur; çok worker'lı üretim ortamında Redis gibi paylaşımlı bir depo kullanılmalıdır.
 - **Harici LLM anahtarı:** `/asistan` uç noktasında gerçek model yanıtları `GEMINI_API_KEY` gerektirir. Anahtar boşken çekirdek uygulama, E1–E5 özellikleri ve salt-okunur `/mcp` katmanı eksiksiz çalışır; yalnız asistan mesaj gönderimi `503` döndürür.
 - **İstemci paket boyutu uyarısı:** `npm run build` çıktısında grafik ve Markdown bağımlılıkları nedeniyle `>500 kB` tek chunk uyarısı görülür; işlevselliği etkilemez, ileride rota bazlı kod bölmeyle azaltılabilir.

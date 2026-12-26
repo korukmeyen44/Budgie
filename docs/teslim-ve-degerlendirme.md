@@ -40,12 +40,7 @@ Kaynak: WP (IST4017) Dönem Projeleri, 2026–2027 Güz, §7.1 ve §7.3–7.5 (b
 - Teslim edilen her kod satırı açıklanabilmelidir. Demo ve sözlü savunmada açıklanamayan kod, öğrencinin kendi kodu sayılmaz.
 - `.env`, gerçek `SECRET_KEY` ve kişisel veriler YZ araçlarına yapıştırılmaz.
 
-PDF’teki beyan tablosu örnekleri aşağıdadır. Teslim raporunda projenin fiilî kullanımı kaydedilir.
-
-| Araç | Ne için? | Etkilenen dosyalar | Nasıl doğrulandı? |
-| --- | --- | --- | --- |
-| ChatGPT | Kısmi `UNIQUE` indeksinin yazımı, öneri uyarlandı. | `app/modeller.py` | `test_ayni_nusha_409` |
-| Copilot | Sayfa bileşenlerinde otomatik tamamlama. | `src/sayfalar/*.tsx` | `tsc` ve elle deneme. |
+Projenin fiilî YZ kullanım beyanı `rapor.pdf` içindeki “8. Kaynaklar ve YZ Kullanımı” bölümündedir.
 
 - Bir YZ isteminde teknoloji yığını ve sürümleri, uyulacak mevcut kod, dar kapsamlı görev ve istenmeyenler belirtilir. PDF örneği FastAPI, SQLAlchemy 2 (`Mapped`, `select`) ve Pydantic 2 bağlamında, mevcut `Odunc` modeline aynı nüshanın tek aktif ödüncünü sağlayan kısmi `UNIQUE` indeksinin eklenmesini ister. İstem, `db.query()` kullanılmamasını ve her satırın açıklanmasını da belirtir.
 - Üretilen kod kabul edilmeden önce başarılı akış ve `401`/`403`, `409`/`422` durumları test edilir.

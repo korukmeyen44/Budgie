@@ -86,7 +86,7 @@
     <text class="tbl-hdr" x="113" y="248" text-anchor="middle">ICE_AKTARMALAR</text>
     <text class="pk" x="40" y="273">PK</text><text class="fld" x="60" y="273">id : int</text>
     <text class="fk" x="40" y="290">FK</text><text class="fld" x="60" y="290">hesap_id, kullanici_id</text>
-    <text class="uk" x="40" y="307">UK</text><text class="fld" x="60" y="307">dosya_sha256</text>
+    <text class="uk" x="40" y="307">IX</text><text class="fld" x="60" y="307">dosya_sha256</text>
     <text class="fld" x="60" y="324">bicim, durum</text>
     <text class="fld" x="60" y="340">olusturulma_zamani</text>
   </g>
@@ -112,7 +112,7 @@
     <text class="tbl-hdr" x="334" y="248" text-anchor="middle">KATEGORILER</text>
     <text class="pk" x="260" y="273">PK</text><text class="fld" x="280" y="273">id : int</text>
     <text class="fk" x="260" y="290">FK</text><text class="fld" x="280" y="290">kullanici_id (NULL=ortak)</text>
-    <text class="fld" x="280" y="307">ad : str (casefold UK)</text>
+    <text class="fld" x="280" y="307">ad : str (casefold, uyg.)</text>
     <text class="fld" x="280" y="324">tur (gelir|gider)</text>
   </g>
 
